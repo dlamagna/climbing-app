@@ -1,35 +1,19 @@
-/* Demo front page. Same palette as the app (src/styles.css): dark by default, light when the device is. */
-:root {
-  color-scheme: dark;
-  --bg: #101216;
-  --surface: #1a1d23;
-  --surface-2: #252932;
-  --border: #2e333d;
-  --text: #f1f0ec;
-  --muted: #9a9ca4;
-  --accent: #ff8a4c;
-  --accent-ink: #1a0d05;
-  --good: #3ecf8e;
-  --warn: #f2b33d;
-  --bad: #ff6b6b;
-  --radius: 14px;
-}
+/* Demo front page. Its look comes from the shared theme of dlamagna.github.io (colours, fonts, radius,
+   light and dark), loaded by chrome.js; shared-fallback.css is a copy for offline use. The phone on the right
+   shows the real app, which keeps the app's own palette (src/styles.css). */
+@import url("./shared-fallback.css");
 
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    color-scheme: light;
-    --bg: #f4f3ef;
-    --surface: #ffffff;
-    --surface-2: #ecebe6;
-    --border: #dcdad3;
-    --text: #15161a;
-    --muted: #63656d;
-    --accent: #e8632a;
-    --accent-ink: #ffffff;
-    --good: #138a55;
-    --warn: #a86b00;
-    --bad: #c93636;
-  }
+:root {
+  /* Names that coach.css and this page use, mapped onto the shared tokens */
+  --wrap: 1180px; /* the shared header and footer line up with this page's width */
+  --accent-ink: var(--on-accent);
+  --good: var(--ok);
+  --warn: #9a6700;
+  --bad: #cf222e;
+}
+:root[data-theme="dark"] {
+  --warn: #d29922;
+  --bad: #f85149;
 }
 
 * {
@@ -41,7 +25,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font: 16px/1.5 var(--font);
   -webkit-text-size-adjust: 100%;
 }
 
@@ -229,14 +213,14 @@ h2 {
   }
   .device {
     position: sticky;
-    top: 16px;
+    top: 72px; /* below the shared site header */
     display: flex !important;
     flex-direction: column;
     align-items: center;
     gap: 12px;
   }
   .phone {
-    height: min(844px, calc(100vh - 72px));
+    height: min(844px, calc(100vh - 128px));
     aspect-ratio: 390 / 844;
     padding: 10px;
     border-radius: 48px;
@@ -256,4 +240,19 @@ h2 {
     gap: 20px;
     font-size: 14px;
   }
+}
+
+/* Developer look of dlamagna.github.io: monospace headings and buttons, "## " before section headings */
+h1,
+h2,
+.brand,
+.cta,
+.feature strong,
+.how strong {
+  font-family: var(--mono);
+}
+h2::before {
+  content: "## ";
+  color: var(--accent);
+  font-weight: 400;
 }
