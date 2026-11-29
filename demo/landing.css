@@ -241,3 +241,18 @@ h2 {
     font-size: 14px;
   }
 }
+
+/* Developer look of dlamagna.github.io: monospace headings and buttons, "## " before section headings */
+h1,
+h2,
+.brand,
+.cta,
+.feature strong,
+.how strong {
+  font-family: var(--mono);
+}
+h2::before {
+  content: "## ";
+  color: var(--accent);
+  font-weight: 400;
+}
