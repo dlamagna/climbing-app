@@ -128,7 +128,8 @@ moderate effort is normal; mix.*.outdoor_minutes in get_overview shows how much 
 outdoors. Pass outdoor: true to log_session / update_session when the climber says they climbed outside.
 
 Gyms: sessions.gym names where a session was done (free text). get_overview's gyms lists the names used so far;
-when the climber mentions a gym, pass that exact name as gym to log_session / update_session (the server also
+outdoor sessions use a location (crag, boulders) in the same gym field, and get_overview's locations lists those, kept
+separate from gyms. When the climber mentions a gym or location, pass that exact name as gym to log_session / update_session (the server also
 maps different case or spacing onto the stored spelling). Leave it out when not said.
 
 Use set_plan to write or rewrite the plan (one or more entries per date; existing entries on those dates are
@@ -203,7 +204,7 @@ const TOOLS: Tool[] = [
   {
     name: "get_overview",
     description:
-      `Everything needed to recommend today's training: warnings (data problems to sort out first, if any), readiness (green/amber/red with reasons, from check-in, hard days, load vs baseline and plan, injury trend; the same call the app shows), profile/goals, active injuries with daily updates (pain, trend, stiffness, red flags, load the day before), recently resolved injuries, training load stats (ratios carry baseline_status: building / partial / ok; finger load weighted by session type and style tags, finger_raw unweighted), mix (minutes, load, session count and outdoor_minutes per type group for the last 7 and last 28 days, so you can spot e.g. one rope session in three weeks; groups: ${GROUPS_TEXT}), recent check-ins (sleep, feeling, alcohol, protein), sessions (with optional style tags, outdoor 0/1, gym, and grade: max_grade parsed into discipline, system, ladder index and its equivalents, when readable), grade_progress (per discipline boulder/route: hardest grade in the last 28 days vs the 28 before vs ever, with dates and change in ladder steps), gyms (names used so far with session count and last use; reuse these exact names), hangboard logs, plan for the past N days and next 9 (each entry with status and expected_benchmarks), plan adherence per day, week-so-far counts, week_summary (this week Monday to today, the same numbers as the app's weekly card: average sleep hours and quality, total drinks from check-ins dated this week, sessions logged and planned vs done, weighted finger load this week vs the usual weekly average with its baseline_status, rope vs boulder minutes and share), plan_conflicts, recent coach notes and benchmarks, benchmark_names already in use, missing_benchmarks_last_7_days (planned tests with no result yet), and coach (open_questions, answered_questions not used yet, last_run of the daily review, climbing_days: the days the climber last picked to climb, as dates, or null).`,
+      `Everything needed to recommend today's training: warnings (data problems to sort out first, if any), readiness (green/amber/red with reasons, from check-in, hard days, load vs baseline and plan, injury trend; the same call the app shows), profile/goals, active injuries with daily updates (pain, trend, stiffness, red flags, load the day before), recently resolved injuries, training load stats (ratios carry baseline_status: building / partial / ok; finger load weighted by session type and style tags, finger_raw unweighted), mix (minutes, load, session count and outdoor_minutes per type group for the last 7 and last 28 days, so you can spot e.g. one rope session in three weeks; groups: ${GROUPS_TEXT}), recent check-ins (sleep, feeling, alcohol, protein), sessions (with optional style tags, outdoor 0/1, gym, and grade: max_grade parsed into discipline, system, ladder index and its equivalents, when readable), grade_progress (per discipline boulder/route: hardest grade in the last 28 days vs the 28 before vs ever, with dates and change in ladder steps), gyms (indoor names used so far with session count and last use; reuse these exact names), locations (the same for outdoor sessions, kept separate), hangboard logs, plan for the past N days and next 9 (each entry with status and expected_benchmarks), plan adherence per day, week-so-far counts, week_summary (this week Monday to today, the same numbers as the app's weekly card: average sleep hours and quality, total drinks from check-ins dated this week, sessions logged and planned vs done, weighted finger load this week vs the usual weekly average with its baseline_status, rope vs boulder minutes and share), plan_conflicts, recent coach notes and benchmarks, benchmark_names already in use, missing_benchmarks_last_7_days (planned tests with no result yet), and coach (open_questions, answered_questions not used yet, last_run of the daily review, climbing_days: the days the climber last picked to climb, as dates, or null).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -373,7 +374,7 @@ const TOOLS: Tool[] = [
         },
         gym: {
           type: "string",
-          description: "Gym the session was at, when the climber says. Reuse the exact name from get_overview's gyms; a new name is fine for a new gym.",
+          description: "Gym the session was at, when the climber says. For an outdoor session this is the location (crag, boulders). Reuse the exact name from get_overview's gyms (indoor) or locations (outdoor); a new name is fine.",
         },
         parts: {
           type: "array",
@@ -396,11 +397,12 @@ const TOOLS: Tool[] = [
       const error = tagsError(a.tags, checkType) ?? outdoorError(a.outdoor, checkType);
       if (error) throw new Error(error);
       if (a.gym !== undefined && !isGymInput(a.gym)) throw new Error(GYM_MESSAGE);
+      const outdoor = outdoorColumn(a.outdoor);
       const s = {
         ...a,
         tags: tagsColumn(a.tags),
-        outdoor: outdoorColumn(a.outdoor),
-        gym: await resolveGym(env.DB, a.gym),
+        outdoor,
+        gym: await resolveGym(env.DB, a.gym, outdoor === 1),
         date: await today(env, a.date),
       };
       if (!parts) return { id: await insertSession(env.DB, s) };

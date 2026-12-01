@@ -117,7 +117,11 @@ export const WRITE_TOOLS: Tool[] = [
     run: async (a, env) => {
       const id = sessionId(a.id);
       const patch = await checkedSessionPatch(env.DB, id, a);
-      if (typeof patch.gym === "string") patch.gym = await resolveGym(env.DB, patch.gym); // known spelling (#48)
+      if (typeof patch.gym === "string") {
+        // known spelling (#48), among the gyms or among the locations depending on where the session ends up (#120)
+        const outdoor = patch.outdoor ?? (await env.DB.prepare("SELECT outdoor FROM sessions WHERE id = ?").bind(id).first<{ outdoor: number | null }>())?.outdoor;
+        patch.gym = await resolveGym(env.DB, patch.gym, outdoor === 1);
+      }
       const row = await updateSessionFields(env.DB, id, patch);
       if (!row) throw new NotFound(`Session ${id} not found`);
       return row;

@@ -130,17 +130,20 @@ export async function insertSession(db: D1Database, s: Session, clientId: string
 }
 
 // Gyms used so far (#48), most recently used first: the app's dropdown and get_overview's gyms.
-export async function knownGyms(db: D1Database): Promise<KnownGym[]> {
+// Indoor sessions give gyms, outdoor ones give locations (#120): the same column, listed separately by the
+// outdoor flag, so a gym is never offered as a location or the other way round.
+export async function knownGyms(db: D1Database, outdoor = false): Promise<KnownGym[]> {
   return all<KnownGym>(
     db,
-    "SELECT gym AS name, COUNT(*) AS sessions, MAX(date) AS last_used FROM sessions WHERE gym IS NOT NULL GROUP BY gym ORDER BY last_used DESC, sessions DESC",
+    "SELECT gym AS name, COUNT(*) AS sessions, MAX(date) AS last_used FROM sessions WHERE gym IS NOT NULL AND COALESCE(outdoor, 0) = ? GROUP BY gym ORDER BY last_used DESC, sessions DESC",
+    outdoor ? 1 : 0,
   );
 }
 
 // A gym typed with different case, accents or spacing is stored with the existing spelling.
-export async function resolveGym(db: D1Database, input: unknown): Promise<string | null> {
+export async function resolveGym(db: D1Database, input: unknown, outdoor = false): Promise<string | null> {
   if (normalizeGym(input) === null) return null;
-  return canonicalGym(input, (await knownGyms(db)).map((g) => g.name));
+  return canonicalGym(input, (await knownGyms(db, outdoor)).map((g) => g.name));
 }
 
 export async function idForClientId(db: D1Database, table: "sessions" | "hang_logs" | "injuries", clientId: string): Promise<number> {
@@ -377,7 +380,7 @@ function todayReadiness(
 // Everything Claude needs to answer "how should I train today?" in one call.
 export async function overview(db: D1Database, today: string, days: number) {
   const from = addDays(today, -(days - 1));
-  const [profile, injuries, load, hist, plan, coachNotes, benchmarks, resolved, tests, mixRows, week, gyms, questions, run, picked, graded] = await Promise.all([
+  const [profile, injuries, load, hist, plan, coachNotes, benchmarks, resolved, tests, mixRows, week, gyms, locations, questions, run, picked, graded] = await Promise.all([
     getProfile(db),
     activeInjuries(db),
     loadStats(db, today, 6),
@@ -390,6 +393,7 @@ export async function overview(db: D1Database, today: string, days: number) {
     all<MixSession>(db, "SELECT date, type, duration_min, rpe, outdoor FROM sessions WHERE date BETWEEN ? AND ?", addDays(today, -27), today),
     weekCheckins(db, today),
     knownGyms(db),
+    knownGyms(db, true),
     pendingQuestions(db, today),
     lastRun(db),
     currentClimbingDays(db, today),
@@ -408,6 +412,7 @@ export async function overview(db: D1Database, today: string, days: number) {
     sessions: hist.sessions.map(withGrade),
     grade_progress: gradeProgress(graded, today),
     gyms,
+    locations,
     hangboard: hist.hangs,
     plan_past_and_next_9_days: plan.entries,
     plan_adherence: adherence(plan.all, plan.sessions, from, today),
