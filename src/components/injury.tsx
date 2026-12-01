@@ -5,7 +5,7 @@ import { dayLabel } from "../dates";
 import type { Injury, RedFlag, Trend } from "../types";
 import { Chips, Field, MultiChips, range } from "./ui";
 
-export const BODY_PARTS = ["Finger", "Wrist", "Elbow", "Shoulder", "Neck / back", "Hip", "Knee", "Ankle", "Skin", "Other"];
+export const BODY_PARTS = ["Finger", "Wrist", "Elbow", "Shoulder", "Neck / back", "Hip", "Knee", "Ankle", "Foot", "Skin", "Other"];
 export const SIDES = ["left", "right", "both"].map((s) => ({ value: s, label: s }));
 
 export const TRENDS: { value: Trend; label: string }[] = [

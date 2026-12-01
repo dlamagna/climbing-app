@@ -23,6 +23,7 @@ const PARTS: [string, RegExp][] = [
   ["Hip", /\b(?:hips?|groin)\b/],
   ["Knee", /\b(?:knees?|meniscus)\b/],
   ["Ankle", /\b(?:ankles?)\b/],
+  ["Foot", /\b(?:foot|feet|toes?|heels?|arch(?:es)?|plantar)\b/],
 ];
 
 // Enough on their own to suggest a new injury ("popped off" is falling off a hold, not a pulley).
