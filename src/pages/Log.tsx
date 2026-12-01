@@ -81,7 +81,11 @@ function SessionForm({ session, presetDate }: { session: Session | null; presetD
   const [outdoor, setOutdoor] = useState(Boolean(session?.outdoor)); // indoors unless picked (#33)
   const [gym, setGym] = useState(session?.gym ?? "");
   const [gymTouched, setGymTouched] = useState(Boolean(session));
-  const { data: gyms } = useApi<KnownGym[]>("/gyms");
+  // Outdoor sessions have a location instead of a gym, each with its own history (#120).
+  const { data: gymList } = useApi<KnownGym[]>("/gyms");
+  const { data: locationList } = useApi<KnownGym[]>("/locations");
+  const places = (outdoor ? locationList : gymList) ?? [];
+  const noun = outdoor ? "location" : "gym";
   const [injury, setInjury] = useState<InjuryDraft | null>(null);
   const [linked, setLinked] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -91,8 +95,8 @@ function SessionForm({ session, presetDate }: { session: Session | null; presetD
   const tests = useBenchmarkInputs(date, session?.benchmarks);
   // A new session starts at the most recently used gym (one tap to clear), to keep logging to a few taps.
   useEffect(() => {
-    if (!gymTouched && gyms?.length) setGym(gyms[0].name);
-  }, [gyms, gymTouched]);
+    if (!gymTouched && places.length) setGym(places[0].name);
+  }, [places, gymTouched]);
   const ready = type !== null && rpe !== null && (!injury || injury.part !== null);
   // The grade in the other system of its discipline as you type (#60); the session type tells Font from French.
   const parsedGrade = parseGrade(grade, climbType);
@@ -176,14 +180,20 @@ function SessionForm({ session, presetDate }: { session: Session | null; presetD
                 { value: "outdoor", label: "Outdoor" },
               ]}
               value={outdoor ? "outdoor" : "indoor"}
-              onChange={(v) => v && setOutdoor(v === "outdoor")}
+              onChange={(v) => {
+                if (!v || (v === "outdoor") === outdoor) return;
+                setOutdoor(v === "outdoor");
+                setGym(""); // the other kind of place: its own list, not the gym typed so far (#120)
+                setGymTouched(false);
+              }}
             />
           </Field>
         )}
-        <Field label="Gym" hint="optional">
+        <Field label={outdoor ? "Location" : "Gym"} hint="optional">
           <GymPicker
             value={gym}
-            gyms={gyms ?? []}
+            gyms={places}
+            noun={noun}
             onChange={(v) => {
               setGym(v);
               setGymTouched(true);

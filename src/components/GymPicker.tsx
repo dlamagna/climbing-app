@@ -5,7 +5,7 @@
 import { useId, useState } from "react";
 import { type KnownGym, filterGyms, gymKey } from "../../worker/gyms";
 
-export function GymPicker({ value, onChange, gyms }: { value: string; onChange: (v: string) => void; gyms: KnownGym[] }) {
+export function GymPicker({ value, onChange, gyms, noun = "gym" }: { value: string; onChange: (v: string) => void; gyms: KnownGym[]; noun?: "gym" | "location" }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [typing, setTyping] = useState(false); // tapping the box lists every gym; typing filters
@@ -49,7 +49,7 @@ export function GymPicker({ value, onChange, gyms }: { value: string; onChange: 
           aria-autocomplete="list"
           aria-activedescendant={showList && active >= 0 ? `${listId}-${active}` : undefined}
           value={value}
-          placeholder={gyms.length ? "Pick or type a gym" : "Type the gym's name"}
+          placeholder={gyms.length ? `Pick or type a ${noun}` : `Type the ${noun}'s name`}
           autoComplete="off"
           autoCapitalize="words"
           enterKeyHint="done"
@@ -68,13 +68,13 @@ export function GymPicker({ value, onChange, gyms }: { value: string; onChange: 
           onKeyDown={onKeyDown}
         />
         {value && (
-          <button type="button" className="combo-clear" aria-label="Clear gym" onMouseDown={(e) => e.preventDefault()} onClick={() => pick("")}>
+          <button type="button" className="combo-clear" aria-label={`Clear ${noun}`} onMouseDown={(e) => e.preventDefault()} onClick={() => pick("")}>
             ×
           </button>
         )}
       </div>
       {showList && (
-        <ul className="combo-list" id={listId} role="listbox" aria-label="Gyms used before">
+        <ul className="combo-list" id={listId} role="listbox" aria-label={`${noun === "gym" ? "Gyms" : "Locations"} used before`}>
           {matches.map((g, i) => (
             <li
               key={g.name}

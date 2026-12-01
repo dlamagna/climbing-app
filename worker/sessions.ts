@@ -58,7 +58,7 @@ export const SESSION_FIELDS: Record<string, FieldSpec> = {
     message: GYM_MESSAGE,
     nullable: true,
     toDb: normalizeGym,
-    schema: { type: ["string", "null"], description: "Gym the session was at; reuse a name from get_overview's gyms. null clears it" },
+    schema: { type: ["string", "null"], description: "Gym the session was at (a crag or other location when outdoor); reuse a name from get_overview's gyms (indoor) or locations (outdoor). null clears it" },
   },
   // Stored 0/1. Only on climbing types: see applyTypeRules. Not nullable (false = indoors).
   outdoor: {
