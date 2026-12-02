@@ -166,3 +166,33 @@ export async function reopenInjury(db: D1Database, id: number, undoDate?: unknow
       : []),
   ]);
 }
+
+export interface InjuryEdit {
+  body_part: string;
+  side: string | null;
+  description: string | null;
+  started_on: string;
+  resolved_on: string | null;
+}
+
+// A full replacement of the injury's descriptive fields and dates, for correcting one filed wrongly.
+export function parseInjuryEdit(i: any, today?: string): InjuryEdit {
+  const dateError = injuryDatesError(i?.started_on, i?.resolved_on, today);
+  if (dateError) throw new BadRequest(dateError);
+  const { body_part, side, description } = parseNewInjury(i);
+  return { body_part, side: side ?? null, description: description ?? null, started_on: i.started_on, resolved_on: i.resolved_on || null };
+}
+
+export async function editInjury(db: D1Database, id: number, e: InjuryEdit) {
+  await injuryStart(db, id);
+  await db
+    .prepare("UPDATE injuries SET body_part = ?, side = ?, description = ?, started_on = ?, resolved_on = ? WHERE id = ?")
+    .bind(e.body_part, e.side, e.description, e.started_on, e.resolved_on, id)
+    .run();
+}
+
+// Removes a wrongly entered daily update. A deleted "gone" update doesn't reopen the injury; use the edit for that.
+export async function deleteInjuryUpdate(db: D1Database, id: number, date: string) {
+  await injuryStart(db, id);
+  await db.prepare("DELETE FROM injury_updates WHERE injury_id = ? AND date = ?").bind(id, date).run();
+}

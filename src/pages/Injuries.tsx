@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { savedToast, send, useApi } from "../api";
 import { injuryName, redFlagLabels } from "../components/injury";
-import { ReportForm, ResolveForm } from "../components/injuryForms";
+import { EditForm, ReportForm, ResolveForm } from "../components/injuryForms";
 import { NoteReview } from "../components/noteSuggestions";
 import { ProfileInjuryBanner } from "../components/profileInjury";
 import { Card, PageHeader } from "../components/ui";
@@ -16,6 +16,7 @@ export default function Injuries() {
   const [reporting, setReporting] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [resolving, setResolving] = useState<number | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
 
   async function reopen(inj: Injury) {
     if (!confirm(`${injuryName(inj)} is back? It will show up in the morning check-in again.`)) return;
@@ -40,7 +41,12 @@ export default function Injuries() {
       {error && <p className="error">{error}</p>}
       {data?.active.map((inj) => (
         <Card key={inj.id} tone="warn" title={injuryName(inj)}
-          action={resolving !== inj.id && <button className="link" onClick={() => setResolving(inj.id)}>Healed</button>}>
+          action={resolving !== inj.id && editing !== inj.id && (
+            <>
+              <button className="link" onClick={() => setEditing(inj.id)}>Edit</button>{" "}
+              <button className="link" onClick={() => setResolving(inj.id)}>Healed</button>
+            </>
+          )}>
           <p className="muted small">
             Since {prettyDate(inj.started_on)}
             {inj.session_type ? ` · during a ${typeLabel(inj.session_type).toLowerCase()} session` : ""}
@@ -53,6 +59,9 @@ export default function Injuries() {
               {inj.updates[0].red_flags && <p className="small warn">Red flags: {redFlagLabels(inj.updates[0].red_flags).join(", ")}</p>}
             </>
           ) : <p className="muted small">No pain scores yet.</p>}
+          {editing === inj.id && (
+            <EditForm injury={inj} onSaved={() => (setEditing(null), reload())} onCancel={() => setEditing(null)} />
+          )}
           {resolving === inj.id && (
             <ResolveForm injury={inj} onSaved={() => (setResolving(null), reload())} onCancel={() => setResolving(null)} />
           )}
@@ -64,10 +73,16 @@ export default function Injuries() {
             {data.resolved.map((inj) => (
               <li key={inj.id} className="row-between">
                 <span>{injuryName(inj)} · {prettyDate(inj.started_on)} → {prettyDate(inj.resolved_on!)}</span>
-                <button className="link" onClick={() => reopen(inj)}>Reopen</button>
+                <span>
+                  <button className="link" onClick={() => setEditing(editing === inj.id ? null : inj.id)}>Edit</button>{" "}
+                  <button className="link" onClick={() => reopen(inj)}>Reopen</button>
+                </span>
               </li>
             ))}
           </ul>
+          {data.resolved.filter((inj) => inj.id === editing).map((inj) => (
+            <EditForm key={inj.id} injury={inj} onSaved={() => (setEditing(null), reload())} onCancel={() => setEditing(null)} />
+          ))}
         </Card>
       )}
     </div>

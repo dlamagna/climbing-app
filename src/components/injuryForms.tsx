@@ -5,7 +5,7 @@ import { useState } from "react";
 import { type InjuryDraft, BODY_PARTS, SIDES, injuryName } from "./injury";
 import { savedToast, send } from "../api";
 import { localToday, prettyDate } from "../dates";
-import type { Injury } from "../types";
+import type { Injury, InjuryUpdate } from "../types";
 import { defaultStartedOn, injuryDatesError } from "../../worker/injury-dates";
 import { Card, Chips, DatePicker, Field, range } from "./ui";
 
@@ -130,5 +130,105 @@ export function ResolveForm({
         <button className="btn primary" disabled={Boolean(dateError) || busy} onClick={submit}>Mark healed</button>
       </div>
     </div>
+  );
+}
+
+// Splits "Finger - ring finger A2" back into the area chip and the detail text.
+function splitBodyPart(bodyPart: string): [string, string] {
+  const area = BODY_PARTS.find((p) => bodyPart === p || bodyPart.startsWith(`${p} - `));
+  return area ? [area, bodyPart.slice(area.length).replace(/^ - /, "")] : ["Other", bodyPart];
+}
+
+// Corrects an injury filed wrongly (area, side, dates, description), and its daily pain updates.
+export function EditForm({ injury, onSaved, onCancel }: { injury: Injury; onSaved: () => void; onCancel: () => void }) {
+  const today = localToday();
+  const [initialPart, initialDetail] = splitBodyPart(injury.body_part);
+  const [part, setPart] = useState<string | null>(initialPart);
+  const [detail, setDetail] = useState(initialDetail);
+  const [side, setSide] = useState<string | null>(injury.side);
+  const [startedOn, setStartedOn] = useState(injury.started_on);
+  const [healed, setHealed] = useState(Boolean(injury.resolved_on));
+  const [resolvedOn, setResolvedOn] = useState(injury.resolved_on ?? today);
+  const [description, setDescription] = useState(injury.description ?? "");
+  const [busy, setBusy] = useState(false);
+  const dateError = injuryDatesError(startedOn, healed ? resolvedOn : null, today);
+
+  async function submit() {
+    setBusy(true);
+    try {
+      savedToast(
+        await send("PUT", `/injuries/${injury.id}`, {
+          body_part: detail.trim() ? `${part} - ${detail.trim()}` : part,
+          side,
+          description: description.trim() || null,
+          started_on: startedOn,
+          resolved_on: healed ? resolvedOn : null,
+        }),
+        "Injury updated",
+      );
+      onSaved();
+    } catch (e) {
+      alert((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="form-tight">
+      <Field label="Where"><Chips wrap options={BODY_PARTS.map((p) => ({ value: p, label: p }))} value={part} onChange={setPart} /></Field>
+      <Field label="More specific" hint="optional"><input value={detail} onChange={(e) => setDetail(e.target.value)} /></Field>
+      <Field label="Side"><Chips options={SIDES} value={side} onChange={setSide} clearable /></Field>
+      <Field label="Started"><DatePicker value={startedOn} onChange={setStartedOn} /></Field>
+      <Field label="Healed?">
+        <Chips options={[{ value: "no", label: "No (active)" }, { value: "yes", label: "Yes" }]} value={healed ? "yes" : "no"} onChange={(v) => v && setHealed(v === "yes")} />
+      </Field>
+      {healed && <Field label="Healed on"><DatePicker value={resolvedOn} onChange={setResolvedOn} min={startedOn} /></Field>}
+      <Field label="What happened" hint="optional"><textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      {dateError && <p className="small error">{dateError}</p>}
+      {injury.updates && injury.updates.length > 0 && (
+        <Field label="Daily pain updates" hint="fix the score or delete a wrong day">
+          <ul className="mini-list">
+            {injury.updates.map((u) => <UpdateRow key={u.date} injuryId={injury.id} update={u} onChanged={onSaved} />)}
+          </ul>
+        </Field>
+      )}
+      <div className="actions">
+        <button className="btn" onClick={onCancel}>Cancel</button>
+        <button className="btn primary" disabled={!part || Boolean(dateError) || busy} onClick={submit}>Save</button>
+      </div>
+    </div>
+  );
+}
+
+function UpdateRow({ injuryId, update: u, onChanged }: { injuryId: number; update: InjuryUpdate; onChanged: () => void }) {
+  async function rate(pain: number | null) {
+    if (pain === null || pain === u.pain) return;
+    try {
+      // The whole day's row is replaced, so the other fields are sent back unchanged.
+      await send("POST", `/injuries/${injuryId}/updates`, {
+        date: u.date, pain, trend: u.trend, stiffness: u.stiffness,
+        red_flags: u.red_flags ? u.red_flags.split(",") : null, note: u.note,
+      });
+      onChanged();
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  }
+  async function remove() {
+    if (!confirm(`Delete the update for ${prettyDate(u.date)}?`)) return;
+    try {
+      await send("DELETE", `/injuries/${injuryId}/updates/${u.date}`);
+      onChanged();
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  }
+  return (
+    <li className="row-between">
+      <span className="small">{prettyDate(u.date)}</span>
+      <Chips wrap options={range(0, 10).map((v) => ({ value: v, label: String(v) }))} value={u.pain} onChange={rate} />
+      <button className="link" onClick={remove}>Delete</button>
+    </li>
   );
 }

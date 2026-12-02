@@ -1,6 +1,6 @@
 // Argument validation shared by the app's /api/injuries routes and the MCP injury tools.
 import { describe, expect, it } from "vitest";
-import { checkUpdateDate, parseInjuryReport, parseInjuryUpdate, parseNewInjury } from "./injuries";
+import { checkUpdateDate, parseInjuryEdit, parseInjuryReport, parseInjuryUpdate, parseNewInjury } from "./injuries";
 
 const TODAY = "2026-03-10";
 
@@ -91,5 +91,29 @@ describe("checkUpdateDate", () => {
     expect(checkUpdateDate("2026-03-10", TODAY)).toBe("2026-03-10");
     expect(() => checkUpdateDate("2026-03-11", TODAY)).toThrow(/future/);
     expect(() => checkUpdateDate("yesterday")).toThrow(/YYYY-MM-DD/);
+  });
+});
+
+describe("parseInjuryEdit", () => {
+  const base = { body_part: "Elbow", side: "left", description: "x", started_on: "2026-03-08", resolved_on: null };
+
+  it("accepts a full replacement", () => {
+    expect(parseInjuryEdit(base, TODAY)).toEqual(base);
+    expect(parseInjuryEdit({ ...base, side: null, resolved_on: "2026-03-09" }, TODAY).resolved_on).toBe("2026-03-09");
+  });
+
+  it("fills missing optional fields with null", () => {
+    expect(parseInjuryEdit({ body_part: "Foot", started_on: "2026-03-08" }, TODAY)).toEqual({
+      body_part: "Foot", side: null, description: null, started_on: "2026-03-08", resolved_on: null,
+    });
+  });
+
+  it.each([
+    [{ started_on: "2026-03-11" }, /future/],
+    [{ resolved_on: "2026-03-01" }, /before the start/],
+    [{ side: "middle" }, /side/],
+    [{ body_part: "" }, /body_part/],
+  ])("rejects %o", (patch, error) => {
+    expect(() => parseInjuryEdit({ ...base, ...patch }, TODAY)).toThrow(error);
   });
 });
