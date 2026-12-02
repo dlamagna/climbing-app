@@ -34,7 +34,7 @@ export const WRITE_TOOLS: Tool[] = [
         body_part: {
           type: "string",
           description:
-            "Start with one of the app's areas (Finger, Wrist, Elbow, Shoulder, Neck / back, Hip, Knee, Ankle, Skin, Other), optionally ' - ' and detail, e.g. 'Finger - ring finger A2 pulley'",
+            "Start with one of the app's areas (Finger, Wrist, Elbow, Shoulder, Neck / back, Hip, Knee, Ankle, Foot, Skin, Other), optionally ' - ' and detail, e.g. 'Finger - ring finger A2 pulley'",
         },
         side: { type: "string", enum: SIDES },
         description: { type: "string", description: "What happened: move, feeling (pop? gradual?), what makes it hurt" },

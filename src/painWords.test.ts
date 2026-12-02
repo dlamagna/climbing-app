@@ -112,6 +112,8 @@ describe("partOf", () => {
     ["fingertips raw", "Skin"],
     ["TFCC", "Wrist"],
     ["golfer's elbow", "Elbow"],
+    ["Foot - arch", "Foot"],
+    ["sore toe", "Foot"],
     ["Other", null],
   ])("%s", (text, part) => {
     expect(partOf(text)).toBe(part);
