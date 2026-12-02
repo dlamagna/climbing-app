@@ -34,6 +34,9 @@ import {
   addInjuryUpdate,
   checkUpdateDate,
   injuryUpdateStmts,
+  deleteInjuryUpdate,
+  editInjury,
+  parseInjuryEdit,
   insertInjury,
   parseInjuryReport,
   parseInjuryUpdate,
@@ -363,6 +366,17 @@ api.post("/injuries/:id/updates", async (c) => {
   const u = await c.req.json();
   const date = checkUpdateDate(u.date);
   await addInjuryUpdate(c.env.DB, date, parseInjuryUpdate({ ...u, injury_id: Number(c.req.param("id")) }));
+  return c.json({ ok: true });
+});
+
+// Corrects an injury filed wrongly: area, side, description and both dates (clearing resolved_on reopens it).
+api.put("/injuries/:id", async (c) => {
+  await editInjury(c.env.DB, Number(c.req.param("id")), parseInjuryEdit(await c.req.json()));
+  return c.json({ ok: true });
+});
+
+api.delete("/injuries/:id/updates/:date", async (c) => {
+  await deleteInjuryUpdate(c.env.DB, Number(c.req.param("id")), checkUpdateDate(c.req.param("date")));
   return c.json({ ok: true });
 });
 
