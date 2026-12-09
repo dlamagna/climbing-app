@@ -1401,6 +1401,13 @@ button {
   margin-top: 10px;
 }
 
+/* Search matches in the feedback list */
+mark {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: inherit;
+  border-radius: 3px;
+}
+
 /* Injury calendar */
 .cal-day.injured {
   background: color-mix(in srgb, var(--warn, #d9822b) 28%, var(--surface-2));
