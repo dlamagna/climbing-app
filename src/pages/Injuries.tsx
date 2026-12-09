@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { savedToast, send, useApi } from "../api";
 import { injuryName, redFlagLabels } from "../components/injury";
+import { InjuryCalendar } from "../components/InjuryCalendar";
 import { EditForm, ReportForm, ResolveForm } from "../components/injuryForms";
 import { NoteReview } from "../components/noteSuggestions";
 import { ProfileInjuryBanner } from "../components/profileInjury";
@@ -67,6 +68,11 @@ export default function Injuries() {
           )}
         </Card>
       ))}
+      {data && data.active.length + data.resolved.length > 0 && (
+        <Card title="History">
+          <InjuryCalendar injuries={[...data.active, ...data.resolved]} today={today} />
+        </Card>
+      )}
       {data && data.resolved.length > 0 && (
         <Card title="Healed">
           <ul className="mini-list">

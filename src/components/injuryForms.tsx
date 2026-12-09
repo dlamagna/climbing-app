@@ -153,6 +153,21 @@ export function EditForm({ injury, onSaved, onCancel }: { injury: Injury; onSave
   const [busy, setBusy] = useState(false);
   const dateError = injuryDatesError(startedOn, healed ? resolvedOn : null, today);
 
+  async function remove() {
+    const n = injury.updates?.length ?? 0;
+    const extra = n ? ` and its ${n} daily update${n === 1 ? "" : "s"}` : "";
+    if (!confirm(`Delete ${injuryName(injury)}${extra}? This can't be undone.`)) return;
+    setBusy(true);
+    try {
+      savedToast(await send("DELETE", `/injuries/${injury.id}`), "Injury deleted");
+      onSaved();
+    } catch (e) {
+      alert((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit() {
     setBusy(true);
     try {
@@ -194,6 +209,7 @@ export function EditForm({ injury, onSaved, onCancel }: { injury: Injury; onSave
         </Field>
       )}
       <div className="actions">
+        <button className="btn danger" disabled={busy} onClick={remove}>Delete</button>
         <button className="btn" onClick={onCancel}>Cancel</button>
         <button className="btn primary" disabled={!part || Boolean(dateError) || busy} onClick={submit}>Save</button>
       </div>
