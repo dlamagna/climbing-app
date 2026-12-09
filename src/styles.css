@@ -1370,3 +1370,10 @@ button {
 .sent-notes {
   margin-top: 10px;
 }
+
+/* Search matches in the feedback list */
+mark {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: inherit;
+  border-radius: 3px;
+}

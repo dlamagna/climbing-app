@@ -4,6 +4,7 @@ import { useState } from "react";
 import { isQueued, savedToast, send, useApi } from "../api";
 import { Card, Chips, Field, OverflowMenu, PageHeader } from "../components/ui";
 import { dayLabel, localDateOf, localToday } from "../dates";
+import { NO_FILTER, filterFeedback, highlightPieces } from "../feedbackFilter";
 import type { AppFeedback, FeedbackPriority } from "../types";
 
 // What each priority means (#68). The coach review files the issue with the one picked; none picked = it decides.
@@ -29,6 +30,8 @@ const STATUS: Record<AppFeedback["status"], string> = {
   declined: "not filed",
 };
 
+const STATUS_FILTERS = (Object.keys(STATUS) as AppFeedback["status"][]).map((value) => ({ value, label: STATUS[value] }));
+
 export default function Feedback() {
   const today = localToday();
   const { data, error, reload } = useApi<AppFeedback[]>("/feedback");
@@ -36,6 +39,9 @@ export default function Feedback() {
   const [priority, setPriority] = useState<FeedbackPriority | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+  const [filter, setFilter] = useState(NO_FILTER);
+  const shown = data ? filterFeedback(data, filter) : [];
+  const filtering = filter.priority !== null || filter.status !== null || filter.query.trim() !== "";
 
   async function saveEdit() {
     if (!editing) return;
@@ -100,8 +106,27 @@ export default function Feedback() {
       {error && <p className="error">{error}</p>}
       {data && data.length > 0 && (
         <Card title="Sent">
+          <div className="form">
+            <input
+              type="search"
+              aria-label="Search feedback"
+              placeholder="Search feedback"
+              value={filter.query}
+              onChange={(e) => setFilter({ ...filter, query: e.target.value })}
+            />
+            <Chips wrap clearable options={PRIORITIES.map((p) => ({ value: p.value, label: p.label }))} value={filter.priority}
+              onChange={(priority) => setFilter({ ...filter, priority })} />
+            <Chips wrap clearable options={STATUS_FILTERS} value={filter.status} onChange={(status) => setFilter({ ...filter, status })} />
+            {filtering && (
+              <p className="muted small">
+                {shown.length} of {data.length} shown ·{" "}
+                <button className="link" onClick={() => setFilter(NO_FILTER)}>Clear filters</button>
+              </p>
+            )}
+          </div>
+          {filtering && shown.length === 0 && <p className="muted small">Nothing matches.</p>}
           <ul className="feedback-list">
-            {data.map((f) => (
+            {shown.map((f) => (
               <li key={f.id}>
                 {editing?.id === f.id ? (
                   <div className="form">
@@ -117,7 +142,9 @@ export default function Feedback() {
                   </div>
                 ) : (
                   <div className="entry">
-                    <p className="prewrap">{f.text}</p>
+                    <p className="prewrap">
+                      {highlightPieces(f.text, filter.query).map((p, i) => (p.match ? <mark key={i}>{p.text}</mark> : p.text))}
+                    </p>
                     <OverflowMenu
                       label="Feedback options"
                       items={[
