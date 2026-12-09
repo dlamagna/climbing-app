@@ -1,6 +1,6 @@
 // Argument validation shared by the app's /api/injuries routes and the MCP injury tools.
 import { describe, expect, it } from "vitest";
-import { checkUpdateDate, parseInjuryEdit, parseInjuryReport, parseInjuryUpdate, parseNewInjury } from "./injuries";
+import { checkUpdateDate, deleteInjury, parseInjuryEdit, parseInjuryReport, parseInjuryUpdate, parseNewInjury } from "./injuries";
 
 const TODAY = "2026-03-10";
 
@@ -115,5 +115,32 @@ describe("parseInjuryEdit", () => {
     [{ body_part: "" }, /body_part/],
   ])("rejects %o", (patch, error) => {
     expect(() => parseInjuryEdit({ ...base, ...patch }, TODAY)).toThrow(error);
+  });
+});
+
+describe("deleteInjury", () => {
+  // Minimal stand-in for D1 that records the SQL it is given.
+  const fakeDb = (exists: boolean) => {
+    const sql: string[] = [];
+    const stmt = (q: string) => ({
+      bind: () => ({ first: async () => (exists ? { started_on: "2026-03-01" } : null), q }),
+    });
+    const db = {
+      prepare: (q: string) => stmt(q),
+      batch: async (list: { q: string }[]) => void sql.push(...list.map((x) => x.q)),
+    };
+    return { db: db as unknown as D1Database, sql };
+  };
+
+  it("removes the daily updates and the injury together", async () => {
+    const { db, sql } = fakeDb(true);
+    await deleteInjury(db, 7);
+    expect(sql).toEqual(["DELETE FROM injury_updates WHERE injury_id = ?", "DELETE FROM injuries WHERE id = ?"]);
+  });
+
+  it("rejects an injury that doesn't exist", async () => {
+    const { db, sql } = fakeDb(false);
+    await expect(deleteInjury(db, 7)).rejects.toThrow(/not found/);
+    expect(sql).toEqual([]);
   });
 });

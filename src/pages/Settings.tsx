@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchFile, savedToast, send, setToken, toast, useApi } from "../api";
-import { Card, Field, PageHeader } from "../components/ui";
+import { Card, Chips, Field, PageHeader } from "../components/ui";
+import { THEMES, type Theme, applyTheme, getTheme, setTheme } from "../theme";
 
 // Free-form profile facts; Claude reads all of them when planning.
 const FIELDS = [
@@ -61,6 +62,14 @@ export default function Settings() {
     savedToast(await send("PUT", "/profile", values), "Profile saved");
   }
 
+  const [theme, setThemeState] = useState<Theme>(getTheme);
+  function pickTheme(t: Theme | null) {
+    if (!t) return;
+    setThemeState(t);
+    setTheme(t);
+    applyTheme(t);
+  }
+
   const [exporting, setExporting] = useState(false);
   async function exportData() {
     setExporting(true);
@@ -96,6 +105,10 @@ export default function Settings() {
           ))}
           <button className="btn primary block" onClick={save}>Save profile</button>
         </div>
+      </Card>
+      <Card title="Appearance">
+        <p className="muted small">Remembered on this phone.</p>
+        <Chips options={THEMES} value={theme} onChange={pickTheme} />
       </Card>
       <Card title="Connect Claude">
         <p className="small">Add a custom connector in Claude (Settings → Connectors) with this URL, using your MCP token:</p>
