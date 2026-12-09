@@ -57,6 +57,29 @@
   }
 }
 
+/* Forced light, from the Appearance setting (the block above is the same colours for the phone's light mode). */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f3ef;
+  --surface: #ffffff;
+  --surface-2: #ecebe6;
+  --border: #dcdad3;
+  --text: #15161a;
+  --muted: #63656d;
+  --accent: #e8632a;
+  --accent-ink: #ffffff;
+  --good: #138a55;
+  --warn: #a86b00;
+  --bad: #c93636;
+  --series-finger: #eb6834;
+  --series-progress: #2a78d6;
+  --group-rope: #2a78d6;
+  --group-boulder: #1baf7a;
+  --group-other: #6f6e69;
+  --on-rope: #ffffff;
+  --on-other: #ffffff;
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
