@@ -786,6 +786,13 @@ button {
   flex: 0 0 auto;
 }
 
+/* Mixed visit (#132): the group colours share the circle (set inline), so the letters are smaller and dark. */
+.marker.split {
+  color: var(--text);
+  font-size: 7px;
+  letter-spacing: -0.5px;
+}
+
 /* Outdoor session (#33): an outline ring around the marker, in the text colour so it shows in light and
    dark mode and doesn't depend on the group colour. The gap ring uses the day cell's background. */
 .marker.outdoor {

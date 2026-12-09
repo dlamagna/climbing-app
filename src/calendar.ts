@@ -2,7 +2,7 @@
 // (no timezone involved: dates are already the phone's local 'YYYY-MM-DD'), unit tested in calendar.test.ts.
 
 import { addDays } from "../worker/load";
-import { GROUP_KEYS, groupOf } from "../worker/typeGroups";
+import { GROUP_KEYS, type GroupKey, groupOf } from "../worker/typeGroups";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -53,4 +53,21 @@ export type MixPeriod = "4w" | "8w" | "month";
 export function periodRange(period: MixPeriod, today: string, month: string): { from: string; to: string } {
   if (period === "month") return { from: monthStart(month), to: monthEnd(month) };
   return { from: addDays(today, period === "4w" ? -27 : -55), to: today };
+}
+
+// One marker per visit (#132): the sessions logged together (a mixed session is stored as one row per type, with
+// client ids `key`, `key:part1`, ...) count as one. Rows without a client id are each their own visit.
+const visitKey = (s: { id: number; client_id?: string | null }) => (s.client_id ? s.client_id.replace(/:part\d+$/, "") : `#${s.id}`);
+
+// The type groups of each visit in a day's (already ordered) sessions, distinct and in legend order.
+// Rope and boulder rows of one visit give two groups (a split marker); lead + top rope give one.
+export function dayVisits<T extends { id: number; type: string; client_id?: string | null }>(list: readonly T[]) {
+  const visits = new Map<string, { sessions: T[]; groups: GroupKey[] }>();
+  for (const s of list) {
+    const v = visits.get(visitKey(s)) ?? visits.set(visitKey(s), { sessions: [], groups: [] }).get(visitKey(s))!;
+    v.sessions.push(s);
+    const g = groupOf(s.type);
+    if (!v.groups.includes(g)) v.groups.push(g);
+  }
+  return [...visits.values()].map((v) => ({ ...v, groups: v.groups.sort((a, b) => GROUP_KEYS.indexOf(a) - GROUP_KEYS.indexOf(b)) }));
 }

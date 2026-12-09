@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { presetLogDate } from "./dates";
-import { monthEnd, monthGrid, periodRange, sessionsByDay, shiftMonth } from "./calendar";
+import { dayVisits, monthEnd, monthGrid, periodRange, sessionsByDay, shiftMonth } from "./calendar";
 
 // Made-up sample data only.
 let id = 0;
@@ -73,5 +73,25 @@ describe("presetLogDate", () => {
     expect(presetLogDate("2026-10-21", "2026-10-20")).toBeNull();
     expect(presetLogDate("tomorrow", "2026-10-20")).toBeNull();
     expect(presetLogDate(null, "2026-10-20")).toBeNull();
+  });
+});
+
+describe("dayVisits", () => {
+  const row = (type: string, client_id: string | null) => ({ id: ++id, type, client_id });
+
+  it("counts the rows of one mixed session as one visit, with a group each", () => {
+    const v = dayVisits([row("boulder", "k1"), row("lead", "k1:part1"), row("cardio", null)]);
+    expect(v).toHaveLength(2);
+    expect(v[0].groups).toEqual(["rope", "boulder"]);
+    expect(v[0].sessions).toHaveLength(2);
+  });
+
+  it("shows a mix within one family as a single group", () => {
+    expect(dayVisits([row("lead", "k2"), row("toprope", "k2:part1")])[0].groups).toEqual(["rope"]);
+    expect(dayVisits([row("boulder", "k3"), row("board", "k3:part1")])[0].groups).toEqual(["boulder"]);
+  });
+
+  it("keeps separate sessions on one day separate", () => {
+    expect(dayVisits([row("lead", "a"), row("lead", "b"), row("lead", null), row("lead", null)])).toHaveLength(4);
   });
 });

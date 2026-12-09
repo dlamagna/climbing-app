@@ -407,7 +407,11 @@ const TOOLS: Tool[] = [
       };
       if (!parts) return { id: await insertSession(env.DB, s) };
       const ids: number[] = [];
-      for (const row of splitSession({ ...s, type: parts[0].type, duration_min: partsTotal(parts) }, parts)) ids.push(await insertSession(env.DB, row));
+      // The rows share a client id stem (as in POST /api/sessions), so the app shows them as one session.
+      const key = crypto.randomUUID();
+      for (const [n, row] of splitSession({ ...s, type: parts[0].type, duration_min: partsTotal(parts) }, parts).entries()) {
+        ids.push(await insertSession(env.DB, row, n ? `${key}:part${n}` : key));
+      }
       return { ids };
     },
   },

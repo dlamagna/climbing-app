@@ -138,7 +138,7 @@ function SessionForm({ session, presetDate }: { session: Session | null; presetD
         afterSave(result, "#/history");
       } else {
         const result = await send("POST", "/sessions", body);
-        const what = `${parts ? `${parts.length} sessions` : "Session"}${injury ? " and injury" : ""} logged`;
+        const what = `Session${injury ? " and injury" : ""} logged`;
         const note = readinessNote(todayView?.readiness, { date, duration_min: duration, rpe: rpe! }, localToday());
         if (note) toast(`${what}${isQueued(result) ? " offline" : ""}. ${note}`, undefined, 7000);
         else savedToast(result, what);
