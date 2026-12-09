@@ -34,6 +34,7 @@ import {
   addInjuryUpdate,
   checkUpdateDate,
   injuryUpdateStmts,
+  deleteInjury,
   deleteInjuryUpdate,
   editInjury,
   parseInjuryEdit,
@@ -351,6 +352,14 @@ api.get("/injuries", async (c) => {
     activeInjuries(c.env.DB),
     c.env.DB.prepare("SELECT * FROM injuries WHERE resolved_on IS NOT NULL ORDER BY resolved_on DESC LIMIT 20").all(),
   ]);
+  // Healed injuries carry their daily updates too, for the calendar and the edit form.
+  for (const inj of resolved as { id: number; updates?: unknown }[]) {
+    inj.updates = (
+      await c.env.DB.prepare(
+        "SELECT date, pain, trend, stiffness, red_flags, note FROM injury_updates WHERE injury_id = ? ORDER BY date DESC, id DESC LIMIT 60",
+      ).bind(inj.id).all()
+    ).results;
+  }
   return c.json({ active, resolved });
 });
 
@@ -372,6 +381,11 @@ api.post("/injuries/:id/updates", async (c) => {
 // Corrects an injury filed wrongly: area, side, description and both dates (clearing resolved_on reopens it).
 api.put("/injuries/:id", async (c) => {
   await editInjury(c.env.DB, Number(c.req.param("id")), parseInjuryEdit(await c.req.json()));
+  return c.json({ ok: true });
+});
+
+api.delete("/injuries/:id", async (c) => {
+  await deleteInjury(c.env.DB, Number(c.req.param("id")));
   return c.json({ ok: true });
 });
 

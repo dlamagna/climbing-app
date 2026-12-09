@@ -1370,3 +1370,13 @@ button {
 .sent-notes {
   margin-top: 10px;
 }
+
+/* Injury calendar */
+.cal-day.injured {
+  background: color-mix(in srgb, var(--warn, #d9822b) 28%, var(--surface-2));
+}
+.cal-pain {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

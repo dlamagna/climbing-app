@@ -196,3 +196,12 @@ export async function deleteInjuryUpdate(db: D1Database, id: number, date: strin
   await injuryStart(db, id);
   await db.prepare("DELETE FROM injury_updates WHERE injury_id = ? AND date = ?").bind(id, date).run();
 }
+
+// Removes an injury filed by mistake together with its daily updates.
+export async function deleteInjury(db: D1Database, id: number) {
+  await injuryStart(db, id);
+  await db.batch([
+    db.prepare("DELETE FROM injury_updates WHERE injury_id = ?").bind(id),
+    db.prepare("DELETE FROM injuries WHERE id = ?").bind(id),
+  ]);
+}
