@@ -26,6 +26,7 @@ export interface Session {
   tags?: string | null; // comma-separated style tags, see worker/tags.ts
   outdoor?: number | null; // 1 = outdoors (climbing types only); missing in older cached responses = indoors
   gym?: string | null; // where it was done (#48)
+  client_id?: string | null; // `key`, then `key:part1`... for the rows of one mixed session (#132)
   updated_at?: string | null; // set once edited
   benchmarks?: SessionBenchmark[]; // results entered with it (GET /sessions/:id only)
 }

@@ -2,13 +2,13 @@
 // Tap a day to list its sessions; each links to the session's edit page.
 import { useState } from "react";
 import { savedToast, send } from "../api";
-import { monthGrid, monthLabel, monthOf, sessionsByDay, shiftMonth } from "../calendar";
+import { dayVisits, monthGrid, monthLabel, monthOf, sessionsByDay, shiftMonth } from "../calendar";
 import { dayLabel } from "../dates";
 import { type Session, groupOf, typeLabel } from "../types";
 
 // "Top rope (outdoor)": the day's accessible label and the list both say it, not only the ring.
 const sessionLabel = (s: Session) => `${typeLabel(s.type)}${s.outdoor ? " (outdoor)" : ""}`;
-import { GroupLegend, GroupMarker } from "./typeGroups";
+import { GroupLegend, GroupMarker, VisitMarker } from "./typeGroups";
 import { OverflowMenu } from "./ui";
 
 const DOW = ["M", "T", "W", "T", "F", "S", "S"];
@@ -75,13 +75,18 @@ export function SessionCalendar({
             const cls = ["cal-day", date === today && "today", date > today && "future", date === picked && "picked"]
               .filter(Boolean)
               .join(" ");
-            const label = `${dayLabel(date, today)}: ${list.length ? list.map(sessionLabel).join(", ") : "nothing logged"}`;
+            const label = `${dayLabel(date, today)}: ${list.length ? dayVisits(list).map((v) => v.sessions.map(sessionLabel).join(" + ")).join(", ") : "nothing logged"}`;
             return (
               <button key={date} type="button" className={cls} aria-label={label} aria-pressed={date === picked} onClick={() => setPicked(date)}>
                 <span className="num">{Number(date.slice(8))}</span>
                 <span className="cal-marks">
-                  {list.map((s) => (
-                    <GroupMarker key={s.id} group={groupOf(s.type)} title={typeLabel(s.type)} outdoor={Boolean(s.outdoor)} />
+                  {dayVisits(list).map((v) => (
+                    <VisitMarker
+                      key={v.sessions[0].id}
+                      groups={v.groups}
+                      title={v.sessions.map((s) => typeLabel(s.type)).join(" + ")}
+                      outdoor={v.sessions.some((s) => s.outdoor)}
+                    />
                   ))}
                 </span>
               </button>
