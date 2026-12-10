@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchFile, savedToast, send, setToken, toast, useApi } from "../api";
 import { Card, Chips, Field, PageHeader } from "../components/ui";
+import { type CustomColors, NO_COLORS, applyColors, colorProblem, getColors, setColors } from "../colors";
 import { THEMES, type Theme, applyTheme, getTheme, setTheme } from "../theme";
 
 // Free-form profile facts; Claude reads all of them when planning.
@@ -68,6 +69,28 @@ export default function Settings() {
     setThemeState(t);
     setTheme(t);
     applyTheme(t);
+    applyColors(colors); // applyTheme resets the browser bar colour
+  }
+
+  // The theme's own background, for checking an accent when no custom background is set.
+  const themeBg = () => (getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || "#101216");
+  const [colors, setColorsState] = useState<CustomColors>(getColors);
+  const [colorError, setColorError] = useState<string | null>(null);
+  function pickColors(next: CustomColors) {
+    const problem = colorProblem(next, themeBg());
+    setColorError(problem);
+    setColorsState(next);
+    if (problem) return;
+    setColors(next);
+    applyTheme(theme); // resets the browser bar colour, so colours go on after it
+    applyColors(next);
+  }
+  function resetColors() {
+    setColorError(null);
+    setColorsState(NO_COLORS);
+    setColors(NO_COLORS);
+    applyColors(NO_COLORS);
+    applyTheme(theme);
   }
 
   const [exporting, setExporting] = useState(false);
@@ -109,6 +132,16 @@ export default function Settings() {
       <Card title="Appearance">
         <p className="muted small">Remembered on this phone.</p>
         <Chips options={THEMES} value={theme} onChange={pickTheme} />
+        <div className="form">
+          <Field label="Background colour" hint={colors.bg ? undefined : "theme default"}>
+            <input type="color" aria-label="Background colour" value={colors.bg ?? themeBg()} onChange={(e) => pickColors({ ...colors, bg: e.target.value })} />
+          </Field>
+          <Field label="Highlight colour" hint={colors.accent ? undefined : "theme default"}>
+            <input type="color" aria-label="Highlight colour" value={colors.accent ?? "#ff8a4c"} onChange={(e) => pickColors({ ...colors, accent: e.target.value })} />
+          </Field>
+          {colorError && <p className="error">{colorError}</p>}
+          <button className="btn block" disabled={!colors.bg && !colors.accent} onClick={resetColors}>Reset colours to default</button>
+        </div>
       </Card>
       <Card title="Connect Claude">
         <p className="small">Add a custom connector in Claude (Settings → Connectors) with this URL, using your MCP token:</p>
