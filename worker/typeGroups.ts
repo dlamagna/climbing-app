@@ -8,7 +8,7 @@ export const TYPE_GROUPS = [
   { key: "rope", label: "Rope", letter: "R", types: ["lead", "toprope"] },
   { key: "boulder", label: "Boulder", letter: "B", types: ["boulder", "board"] },
   { key: "fingers", label: "Fingers", letter: "F", types: ["hangboard"] },
-  { key: "other", label: "Other", letter: "O", types: ["strength", "cardio", "mobility", "other"] },
+  { key: "other", label: "Other", letter: "O", types: ["strength", "endurance", "cardio", "mobility", "other"] },
 ] as const;
 
 export type GroupKey = (typeof TYPE_GROUPS)[number]["key"];

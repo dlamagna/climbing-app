@@ -142,7 +142,7 @@ describe("helpers", () => {
   it("maps every climbing session type to a discipline", () => {
     expect(SESSION_TYPES.map((t) => [t, disciplineOf(t)])).toEqual([
       ["boulder", "boulder"], ["board", "boulder"], ["lead", "route"], ["toprope", "route"], ["hangboard", null],
-      ["strength", null], ["cardio", null], ["mobility", null], ["other", null],
+      ["strength", null], ["endurance", null], ["cardio", null], ["mobility", null], ["other", null],
     ]);
     expect(disciplineOf(null)).toBeNull();
   });

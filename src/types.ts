@@ -241,6 +241,7 @@ export const SESSION_TYPES = [
   { value: "toprope", label: "Top rope" },
   { value: "hangboard", label: "Hangboard" },
   { value: "strength", label: "Strength" },
+  { value: "endurance", label: "Endurance" },
   { value: "cardio", label: "Cardio" },
   { value: "mobility", label: "Mobility" },
   { value: "other", label: "Other" },
