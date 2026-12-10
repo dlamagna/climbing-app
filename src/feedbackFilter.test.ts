@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_FILTER, filterFeedback, highlightPieces } from "./feedbackFilter";
+import { NO_FILTER, filterFeedback, highlightPieces, paginate } from "./feedbackFilter";
 import type { AppFeedback } from "./types";
 
 // Made-up sample data only.
@@ -53,5 +53,21 @@ describe("highlightPieces", () => {
   it("returns the whole text when there is nothing to match", () => {
     expect(highlightPieces("hello", "")).toEqual([{ text: "hello", match: false }]);
     expect(highlightPieces("hello", "zzz")).toEqual([{ text: "hello", match: false }]);
+  });
+});
+
+describe("paginate", () => {
+  const list = Array.from({ length: 23 }, (_, i) => i);
+  it("returns 10 per page with the page count", () => {
+    expect(paginate(list, 1)).toMatchObject({ page: 1, pages: 3, items: list.slice(0, 10) });
+    expect(paginate(list, 3).items).toEqual([20, 21, 22]);
+  });
+  it("clamps out-of-range pages and handles an empty list", () => {
+    expect(paginate(list, 9).page).toBe(3);
+    expect(paginate(list, 0).page).toBe(1);
+    expect(paginate([], 4)).toEqual({ items: [], page: 1, pages: 1 });
+  });
+  it("exactly one full page is one page", () => {
+    expect(paginate(list.slice(0, 10), 1).pages).toBe(1);
   });
 });

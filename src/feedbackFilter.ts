@@ -36,3 +36,13 @@ export function highlightPieces(text: string, query: string): Piece[] {
     .filter((t) => t !== "")
     .map((t) => ({ text: t, match: re.test(t) && ((re.lastIndex = 0), true) }));
 }
+
+export const FEEDBACK_PAGE_SIZE = 10;
+
+// One page of a list (1-based). The page is clamped into range, so deleting the last item on the final
+// page or narrowing a filter never leaves an empty page.
+export function paginate<T>(items: readonly T[], page: number, size = FEEDBACK_PAGE_SIZE) {
+  const pages = Math.max(1, Math.ceil(items.length / size));
+  const current = Math.min(Math.max(1, Math.floor(page) || 1), pages);
+  return { items: items.slice((current - 1) * size, current * size), page: current, pages };
+}
