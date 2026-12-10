@@ -4,7 +4,7 @@ import { useState } from "react";
 import { isQueued, savedToast, send, useApi } from "../api";
 import { Card, Chips, Field, OverflowMenu, PageHeader } from "../components/ui";
 import { dayLabel, localDateOf, localToday } from "../dates";
-import { NO_FILTER, filterFeedback, highlightPieces } from "../feedbackFilter";
+import { NO_FILTER, filterFeedback, highlightPieces, paginate } from "../feedbackFilter";
 import type { AppFeedback, FeedbackPriority } from "../types";
 
 // What each priority means (#68). The coach review files the issue with the one picked; none picked = it decides.
@@ -40,7 +40,13 @@ export default function Feedback() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
   const [filter, setFilter] = useState(NO_FILTER);
-  const shown = data ? filterFeedback(data, filter) : [];
+  const [pageNo, setPageNo] = useState(1);
+  const matching = data ? filterFeedback(data, filter) : [];
+  const { items: shown, page, pages } = paginate(matching, pageNo);
+  const changeFilter = (f: typeof filter) => {
+    setFilter(f);
+    setPageNo(1);
+  };
   const filtering = filter.priority !== null || filter.status !== null || filter.query.trim() !== "";
 
   async function saveEdit() {
@@ -112,19 +118,19 @@ export default function Feedback() {
               aria-label="Search feedback"
               placeholder="Search feedback"
               value={filter.query}
-              onChange={(e) => setFilter({ ...filter, query: e.target.value })}
+              onChange={(e) => changeFilter({ ...filter, query: e.target.value })}
             />
             <Chips wrap clearable options={PRIORITIES.map((p) => ({ value: p.value, label: p.label }))} value={filter.priority}
-              onChange={(priority) => setFilter({ ...filter, priority })} />
-            <Chips wrap clearable options={STATUS_FILTERS} value={filter.status} onChange={(status) => setFilter({ ...filter, status })} />
+              onChange={(priority) => changeFilter({ ...filter, priority })} />
+            <Chips wrap clearable options={STATUS_FILTERS} value={filter.status} onChange={(status) => changeFilter({ ...filter, status })} />
             {filtering && (
               <p className="muted small">
-                {shown.length} of {data.length} shown ·{" "}
-                <button className="link" onClick={() => setFilter(NO_FILTER)}>Clear filters</button>
+                {matching.length} of {data.length} match ·{" "}
+                <button className="link" onClick={() => changeFilter(NO_FILTER)}>Clear filters</button>
               </p>
             )}
           </div>
-          {filtering && shown.length === 0 && <p className="muted small">Nothing matches.</p>}
+          {filtering && matching.length === 0 && <p className="muted small">Nothing matches.</p>}
           <ul className="feedback-list">
             {shown.map((f) => (
               <li key={f.id}>
@@ -182,6 +188,19 @@ export default function Feedback() {
               </li>
             ))}
           </ul>
+          {pages > 1 && (
+            <div className="row-between">
+              <button className="btn" disabled={page <= 1} onClick={() => setPageNo(page - 1)}>
+                Previous
+              </button>
+              <span className="muted small">
+                Page {page} of {pages}
+              </span>
+              <button className="btn" disabled={page >= pages} onClick={() => setPageNo(page + 1)}>
+                Next
+              </button>
+            </div>
+          )}
         </Card>
       )}
     </div>
