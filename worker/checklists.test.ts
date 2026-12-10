@@ -68,7 +68,7 @@ describe("trainingChecklist", () => {
       [
         "Training log - Sun 18 Oct (today)",
         "- Date, if not Sun 18 Oct",
-        "- Type: boulder, board, lead, toprope, hangboard, strength, cardio, mobility, other",
+        "- Type: boulder, board, lead, toprope, hangboard, strength, endurance, cardio, mobility, other",
         "- Duration (minutes), effort 1-10",
         "- Hardest send",
         "- What you worked on, how your fingers felt",

@@ -40,7 +40,13 @@ describe("type groups", () => {
     expect(groupOf("boulder")).toBe("boulder");
     expect(groupOf("board")).toBe("boulder");
     expect(groupOf("hangboard")).toBe("fingers");
-    for (const t of ["strength", "cardio", "mobility", "other"]) expect(groupOf(t)).toBe("other");
+    for (const t of ["strength", "endurance", "cardio", "mobility", "other"]) expect(groupOf(t)).toBe("other");
+  });
+
+  it("endurance is its own type in the other group, not climbing or finger-loading", () => {
+    expect(groupOf("endurance")).toBe("other");
+    expect(CLIMBING_TYPES).not.toContain("endurance");
+    expect(WORKER_TYPES).toContain("endurance");
   });
 
   it("puts unknown types in other", () => {

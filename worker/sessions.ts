@@ -10,7 +10,7 @@ import { GYM_MESSAGE, isGymInput, normalizeGym } from "./gyms";
 import { isRpe } from "./timerSession";
 import { isClimbingType } from "./typeGroups";
 
-export const SESSION_TYPES = ["boulder", "board", "lead", "toprope", "hangboard", "strength", "cardio", "mobility", "other"];
+export const SESSION_TYPES = ["boulder", "board", "lead", "toprope", "hangboard", "strength", "endurance", "cardio", "mobility", "other"];
 
 // Indoor/outdoor (#33): sessions.outdoor is 1 outdoors, 0 indoors (the default). The app and MCP send a
 // boolean (0/1 accepted too). Only climbing types can be outdoor, handled like tags: outdoor on a
