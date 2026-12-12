@@ -20,6 +20,7 @@ import { StepList } from "../components/StepList";
 import { PlanFlags, StatusChip, WeekSoFar } from "../components/planStatus";
 import { WeekSummary } from "../components/WeekSummary";
 import { Card, Chips, DatePicker, Field, Stepper, range } from "../components/ui";
+import { changeLabel, loadChange } from "../loadChange";
 import { dayLabel, localToday, prettyDate } from "../dates";
 import { type Checkin, type Injury, type LoadStats, type PlanEntry, type Readiness, type TodayView, typeLabel } from "../types";
 
@@ -406,10 +407,24 @@ export function loadMessage(load: LoadStats): { tone: "" | "warn" | "bad"; text:
     return { tone: "", text: last7.total ? "Nothing logged in the weeks before to compare with." : "No sessions in the last 7 days." };
   }
   const note = load.ratio_provisional ? " (provisional)" : "";
-  if (ratio > 1.5) return { tone: "bad", text: `Much more than your usual week${note}. Go easy.` };
-  if (ratio > 1.3) return { tone: "warn", text: `Ramping up fast compared to your usual week${note}.` };
-  if (ratio < 0.7) return { tone: "", text: `Lighter than your usual week${note}.` };
-  return { tone: "", text: `In line with your usual week${note}.` };
+  // Judged against the rolling 4-week average and against the previous week (#142): the stricter one wins.
+  const prevWeek = load.pct_vs_prev_week?.total ?? null;
+  const vsWeek = prevWeek !== null && prevWeek >= 100 ? ` (${changeLabel(prevWeek, "previous week")})` : "";
+  if (ratio > 1.5 || (ratio > 1.3 && prevWeek !== null && prevWeek >= 100)) return { tone: "bad", text: `Much more than your 4-week average${vsWeek}${note}. Go easy.` };
+  if (ratio > 1.3) return { tone: "warn", text: `Ramping up fast compared to your 4-week average${vsWeek}${note}.` };
+  if (ratio < 0.7) return { tone: "", text: `Lighter than your 4-week average${note}.` };
+  return { tone: "", text: `In line with your 4-week average${note}.` };
+}
+
+// "+25% vs previous week", green when load went up and red when it went down.
+export function ChangeBadge({ pct, versus }: { pct: number | null | undefined; versus: string }) {
+  const c = loadChange(pct);
+  if (!c) return null;
+  return (
+    <span className={`load-change ${c.tone}`}>
+      {c.text} <span className="muted">vs {versus}</span>
+    </span>
+  );
 }
 
 export function LoadCard({ load }: { load: LoadStats }) {
@@ -421,6 +436,10 @@ export function LoadCard({ load }: { load: LoadStats }) {
       <div className="stats">
         <Stat label="Total" value={String(load.last7.total)} sub={usual(load.prev28_weekly_avg.total)} />
         <Stat label="Fingers" value={String(load.last7.finger)} sub={usual(load.prev28_weekly_avg.finger)} />
+      </div>
+      <div className="load-changes small">
+        <ChangeBadge pct={load.pct_vs_prev_week?.total} versus="previous week" />
+        <ChangeBadge pct={load.pct_vs_avg?.total} versus="4-week average" />
       </div>
       <p className={`muted small ${msg.tone}`}>{msg.text}</p>
       {fingerHigh && <p className="small warn">Finger load is up a lot - tendons adapt slower than muscle.</p>}
