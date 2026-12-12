@@ -193,6 +193,9 @@ export interface WeekLoad {
 export interface LoadStats {
   last7: { total: number; finger: number; finger_raw: number };
   prev28_weekly_avg: { total: number; finger: number; finger_raw: number };
+  prev_week?: { total: number; finger: number; finger_raw: number }; // the 7 days before last7 (missing in older cached responses)
+  pct_vs_prev_week?: { total: number | null; finger: number | null }; // % change of last7 (#142)
+  pct_vs_avg?: { total: number | null; finger: number | null };
   ratio_total: number | null;
   ratio_finger: number | null;
   history_days: number; // days from the first logged session to today, inclusive

@@ -518,7 +518,7 @@ the climber anything in chat, work only through these tools.
      picks), start planning from the day after it: fill the rest of the planning window with what you suggest.
      Keep the days before a lone fixed session light, so they arrive fresh.
    - Nothing fixed (climbing_days is null or out of date): suggest the days yourself from the current load
-     (ratio_total / ratio_finger and baseline_status), readiness, recent hard days and recovery, the
+     (ratio_total / ratio_finger, pct_vs_prev_week, pct_vs_avg and baseline_status), readiness, recent hard days and recovery, the
      profile's weekly_availability and goals.
    - Title every session you chose the day for (not picked by the climber) "Suggested: <title>", and say in
      the coach note that they can change the days with Plan my climbing days.

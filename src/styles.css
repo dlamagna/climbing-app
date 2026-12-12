@@ -1417,3 +1417,22 @@ mark {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+
+/* % change in load (#142): green for more load, red for less */
+.load-changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.load-change {
+  font-weight: 600;
+}
+.load-change.up {
+  color: var(--good);
+}
+.load-change.down {
+  color: var(--bad);
+}
+.load-change.flat {
+  color: var(--muted);
+}

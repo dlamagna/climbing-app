@@ -91,6 +91,16 @@ export function computeLoadStats(rows: LoadRow[], today: string, firstSessionDat
     finger: sum(acuteFrom, today, "finger"),
     finger_raw: sum(acuteFrom, today, "finger_raw"),
   };
+  // The 7 days before the last 7: the "previous week" for the % change (#142). Only meaningful with a full
+  // week of history behind it.
+  const prevFrom = addDays(acuteFrom, -7);
+  const prevWeek = {
+    total: sum(prevFrom, chronicTo, "total"),
+    finger: sum(prevFrom, chronicTo, "finger"),
+    finger_raw: sum(prevFrom, chronicTo, "finger_raw"),
+  };
+  const hasPrevWeek = historyDays > ACUTE_DAYS;
+  const pct = (a: number, b: number, ok: boolean) => (ok && b > 0 ? Math.round((a / b - 1) * 100) : null);
   const prevWeeklyAvg = { total: weekly("total"), finger: weekly("finger"), finger_raw: weekly("finger_raw") };
   const ratio = (a: number, b: number) =>
     status !== "building" && b > 0 ? Math.round((a / b) * 100) / 100 : null;
@@ -111,6 +121,17 @@ export function computeLoadStats(rows: LoadRow[], today: string, firstSessionDat
   return {
     last7,
     prev28_weekly_avg: prevWeeklyAvg,
+    prev_week: prevWeek,
+    // % change of the last 7 days: versus the previous week, and versus the rolling average of the previous
+    // 4 weeks (the same average the ratios use). null when there's nothing to compare with.
+    pct_vs_prev_week: {
+      total: pct(last7.total, prevWeek.total, hasPrevWeek),
+      finger: pct(last7.finger, prevWeek.finger, hasPrevWeek),
+    },
+    pct_vs_avg: {
+      total: pct(last7.total, prevWeeklyAvg.total, status !== "building"),
+      finger: pct(last7.finger, prevWeeklyAvg.finger, status !== "building"),
+    },
     ratio_total: ratio(last7.total, prevWeeklyAvg.total),
     ratio_finger: ratio(last7.finger, prevWeeklyAvg.finger),
     history_days: historyDays,

@@ -107,6 +107,23 @@ describe("computeLoadStats cold start", () => {
     expect(r.last7).toEqual({ total: 150, finger: 150, finger_raw: 150 });
     expect(r.ratio_total).toBe(1.3); // 150 / 115 = 1.304
     expect(r.ratio_finger).toBe(1.5);
+    expect(r.prev_week).toEqual({ total: 100, finger: 100, finger_raw: 100 }); // the session 13 days ago
+    expect(r.pct_vs_prev_week).toEqual({ total: 50, finger: 50 });
+    expect(r.pct_vs_avg).toEqual({ total: 30, finger: 50 }); // 150 vs 115, 150 vs 100
+  });
+
+  it("% change is null with nothing to compare with", () => {
+    const young = computeLoadStats([s(2, "boulder", 100)], TODAY, firstFor(5), 4);
+    expect(young.pct_vs_prev_week).toEqual({ total: null, finger: null });
+    expect(young.pct_vs_avg).toEqual({ total: null, finger: null });
+    const noPrev = computeLoadStats([s(1, "boulder", 100), s(20, "boulder", 100)], TODAY, firstFor(21), 4);
+    expect(noPrev.pct_vs_prev_week).toEqual({ total: null, finger: null }); // empty previous week
+    expect(noPrev.pct_vs_avg.total).not.toBeNull();
+  });
+
+  it("a lighter week is a negative %", () => {
+    const r = computeLoadStats([s(30, "boulder", 100), s(10, "boulder", 200), s(2, "boulder", 100)], TODAY, firstFor(31), 4);
+    expect(r.pct_vs_prev_week.total).toBe(-50);
   });
 
   it("ignores sessions older than the 35-day window once history is long", () => {

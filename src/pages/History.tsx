@@ -8,6 +8,7 @@ import { Card, Chips, OverflowMenu, PageHeader } from "../components/ui";
 import { addDays, dayLabel, localToday, prettyDate } from "../dates";
 import { type HistoryView, type WeekLoad, typeLabel } from "../types";
 import { FEELING, SLEEP_QUALITY } from "./Today";
+import { loadChange, pctChange } from "../loadChange";
 import { baselineNote } from "../progress";
 
 export default function History() {
@@ -137,6 +138,8 @@ function LoadChart({ weeks, baseline }: { weeks: WeekLoad[]; baseline?: string |
   const [picked, setPicked] = usePageState("history.week", weeks.length - 1);
   const max = Math.max(1, ...weeks.map((w) => w.total));
   const w = weeks[picked];
+  const before = picked > 0 ? weeks[picked - 1] : undefined;
+  const change = w && before ? loadChange(pctChange(w.total, before.total)) : null;
 
   return (
     <div className="viz">
@@ -174,6 +177,12 @@ function LoadChart({ weeks, baseline }: { weeks: WeekLoad[]; baseline?: string |
         <p className="small viz-detail">
           Week of {prettyDate(w.week_start)}: <strong>{w.total}</strong> total · {w.finger_raw} fingers
           {w.finger !== w.finger_raw && ` (${w.finger} weighted)`} · {w.sessions} sessions
+          {change && (
+            <>
+              {" · "}
+              <span className={`load-change ${change.tone}`}>{change.text}</span> <span className="muted">vs previous week</span>
+            </>
+          )}
         </p>
       )}
     </div>
