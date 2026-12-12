@@ -1,6 +1,7 @@
 // App feedback (#52): bugs and ideas about the app. The daily coach review reads new feedback and decides
 // whether to file it as a GitHub issue (written without personal details, since the repo is public).
 import { useState } from "react";
+import { usePageState } from "../usePageState";
 import { isQueued, savedToast, send, useApi } from "../api";
 import { Card, Chips, Field, OverflowMenu, PageHeader } from "../components/ui";
 import { dayLabel, localDateOf, localToday } from "../dates";
@@ -39,8 +40,8 @@ export default function Feedback() {
   const [priority, setPriority] = useState<FeedbackPriority | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
-  const [filter, setFilter] = useState(NO_FILTER);
-  const [pageNo, setPageNo] = useState(1);
+  const [filter, setFilter] = usePageState("feedback.filter", NO_FILTER);
+  const [pageNo, setPageNo] = usePageState("feedback.page", 1);
   const matching = data ? filterFeedback(data, filter) : [];
   const { items: shown, page, pages } = paginate(matching, pageNo);
   const changeFilter = (f: typeof filter) => {

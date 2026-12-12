@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePageState } from "../usePageState";
 import { Card, Chips, PageHeader } from "../components/ui";
 import { DISCIPLINE_NAMES, SYSTEM_SHORT, useAllSessions } from "../grades";
 import { type Discipline, LADDERS, gradeHint, gradeProgress, gradeTable, parseGrade } from "../../worker/grades";
@@ -6,7 +7,7 @@ import { type Discipline, LADDERS, gradeHint, gradeProgress, gradeTable, parseGr
 // More -> Grade table (#60): boulders in Font and V, routes in French and YDS, with a converter that
 // highlights the grade you type, and your hardest grade of the last 28 days marked.
 export default function Grades() {
-  const [discipline, setDiscipline] = useState<Discipline>("boulder");
+  const [discipline, setDiscipline] = usePageState<Discipline>("grades.discipline", "boulder");
   const [text, setText] = useState("");
   const { sessions, today } = useAllSessions();
   const parsed = parseGrade(text, discipline);
