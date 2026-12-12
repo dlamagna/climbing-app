@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePageState } from "../usePageState";
 import { LineChart } from "../components/LineChart";
 import { Card, Chips, PageHeader } from "../components/ui";
 import { prettyDate } from "../dates";
@@ -27,7 +28,7 @@ export default function GradeProgress() {
 }
 
 function DisciplineCard({ discipline: d, sessions, today, progress }: { discipline: Discipline; sessions: Session[]; today: string; progress: Progress }) {
-  const [system, setSystem] = useState<GradeSystem>(() => usualSystem(sessions, d));
+  const [system, setSystem] = usePageState<GradeSystem>(`grade-progress.system.${d}`, () => usualSystem(sessions, d));
   const { days, best28 } = gradeTimeline(sessions, d, today);
   const { finer, coarser } = LADDERS[d];
   // Grid lines can land between two rungs; only whole rungs get a label.

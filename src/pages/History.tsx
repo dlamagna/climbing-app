@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePageState } from "../usePageState";
 import { savedToast, send, useApi } from "../api";
 import { TagList } from "../components/TagPicker";
 import { TrainingMix } from "../components/TrainingMix";
@@ -13,7 +14,7 @@ export default function History() {
   const today = localToday();
   const from = addDays(today, -55);
   const { data, error, reload } = useApi<HistoryView>(`/history?from=${from}&to=${today}`);
-  const [chart, setChart] = useState<"load" | "type">("load");
+  const [chart, setChart] = usePageState<"load" | "type">("history.chart", "load");
 
   if (!data) return <div className="page">{error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>}</div>;
 
@@ -133,7 +134,7 @@ export default function History() {
 // Stacked bars per week: finger load (bottom) + everything else (top). Tap a week for its numbers.
 // The bars split the raw total; the detail line also gives the weighted finger load (type and style tags) when it differs.
 function LoadChart({ weeks, baseline }: { weeks: WeekLoad[]; baseline?: string | null }) {
-  const [picked, setPicked] = useState(weeks.length - 1);
+  const [picked, setPicked] = usePageState("history.week", weeks.length - 1);
   const max = Math.max(1, ...weeks.map((w) => w.total));
   const w = weeks[picked];
 

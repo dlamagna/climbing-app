@@ -16,6 +16,7 @@ import Timer from "./pages/Timer";
 import Today from "./pages/Today";
 import { coachInMore } from "./prefs";
 import { activeTabFor, tabsFor } from "./tabs";
+import { saveScroll, savedScroll } from "./viewState";
 
 const ROUTES: Record<string, ComponentType> = {
   today: Today,
@@ -42,12 +43,25 @@ const currentPath = () => location.hash.replace(/^#\/?/, "");
 function usePath() {
   const [path, setPath] = useState(currentPath);
   useEffect(() => {
+    let current = currentPath();
+    let raf = 0;
+    // Pages load their data after mounting, so the page may not be tall enough yet; retry for a moment.
+    const restore = (y: number, tries = 30) => {
+      window.scrollTo(0, y);
+      if (y > 0 && Math.abs(window.scrollY - y) > 1 && tries > 0) raf = requestAnimationFrame(() => restore(y, tries - 1));
+    };
     const onChange = () => {
-      setPath(currentPath());
-      window.scrollTo(0, 0);
+      saveScroll(current, window.scrollY); // still the old page's position at this point
+      current = currentPath();
+      setPath(current);
+      cancelAnimationFrame(raf);
+      restore(savedScroll(current));
     };
     window.addEventListener("hashchange", onChange);
-    return () => window.removeEventListener("hashchange", onChange);
+    return () => {
+      window.removeEventListener("hashchange", onChange);
+      cancelAnimationFrame(raf);
+    };
   }, []);
   return path;
 }

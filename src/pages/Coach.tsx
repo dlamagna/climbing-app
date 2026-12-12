@@ -2,6 +2,7 @@
 // the latest coach note and review, picking climbing days, notes to the coach, coach activity and the pop-up
 // setting. Today keeps only a pointer here while questions are waiting, plus the weekly pop-up.
 import { useState } from "react";
+import { usePageState } from "../usePageState";
 import { useApi } from "../api";
 import { ClimbingDaysPlanner, CoachQuestions, CoachUpdate, NoteToCoach } from "../components/coach";
 import { CoachActivity } from "../components/coachActivity";
@@ -88,7 +89,7 @@ function EarlierNotes({ notes, today }: { notes: TodayView["coach_notes"]; today
 }
 
 function SentNotes({ notes, today }: { notes: ClimberNote[]; today: string }) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = usePageState("coach.sentAll", false);
   const shown = all ? notes : notes.slice(0, SENT_SHOWN);
   return (
     <>
