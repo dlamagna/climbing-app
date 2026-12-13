@@ -651,6 +651,14 @@ describe("app feedback", () => {
     await editFeedback(db, id, { text: " Dark mode please " });
     expect((await listFeedback(db))[0].text).toBe("Dark mode please");
     await expect(editFeedback(db, id, { text: " " })).rejects.toThrow(/feedback is required/);
+    expect((await listFeedback(db))[0].priority).toBeNull();
+    await editFeedback(db, id, { text: "Dark mode please", priority: "P1" });
+    expect((await listFeedback(db))[0].priority).toBe("P1");
+    await editFeedback(db, id, { text: "Dark mode please" });
+    expect((await listFeedback(db))[0].priority).toBe("P1");
+    await expect(editFeedback(db, id, { text: "x", priority: "P9" })).rejects.toThrow(/priority must be/);
+    await editFeedback(db, id, { text: "Dark mode please", priority: null });
+    expect((await listFeedback(db))[0].priority).toBeNull();
     await resolveFeedback(db, id, parseResolution({ status: "declined", reply: "Not actionable" }));
     await expect(editFeedback(db, id, { text: "Changed" })).rejects.toThrow(/waiting for review/);
     await expect(editFeedback(db, 999, { text: "x" })).rejects.toThrow(/not found/);

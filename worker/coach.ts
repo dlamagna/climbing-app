@@ -774,10 +774,18 @@ export async function addFeedback(db: D1Database, body: unknown, clientId: strin
   return (await db.prepare("SELECT id FROM app_feedback WHERE client_id = ?").bind(clientId).first<{ id: number }>())!.id;
 }
 
-// Edit the text of feedback the coach hasn't triaged yet; once it is filed or declined the text is the record.
+// Edit the text (and, when the body has a `priority` key, the priority; null clears it) of feedback the coach hasn't
+// triaged yet; once it is filed or declined the text is the record.
 export async function editFeedback(db: D1Database, id: unknown, body: unknown) {
   if (!Number.isInteger(id)) throw new BadRequest("id is required (integer)");
-  const row = await db.prepare("UPDATE app_feedback SET text = ? WHERE id = ? AND status = 'new' RETURNING id").bind(parseFeedback(body), id).first();
+  const text = parseFeedback(body);
+  const hasPriority = typeof body === "object" && body !== null && "priority" in body;
+  const row = hasPriority
+    ? await db
+        .prepare("UPDATE app_feedback SET text = ?, priority = ? WHERE id = ? AND status = 'new' RETURNING id")
+        .bind(text, parseFeedbackPriority(body), id)
+        .first()
+    : await db.prepare("UPDATE app_feedback SET text = ? WHERE id = ? AND status = 'new' RETURNING id").bind(text, id).first();
   if (row) return;
   if (await db.prepare("SELECT id FROM app_feedback WHERE id = ?").bind(id).first()) throw new BadRequest("Only feedback waiting for review can be edited");
   throw new NotFound(`Feedback ${id} not found`);
