@@ -13,6 +13,15 @@ export function saveView<T>(key: string, value: T) {
   saved.set(key, value);
 }
 
+// Unsaved form input is kept the same way, under one prefix per form.
+export function hasViews(prefix: string): boolean {
+  return [...saved.keys()].some((k) => k.startsWith(prefix));
+}
+
+export function clearViews(prefix: string) {
+  for (const k of [...saved.keys()]) if (k.startsWith(prefix)) saved.delete(k);
+}
+
 export function saveScroll(route: string, y: number) {
   scrolls.set(route, y);
 }

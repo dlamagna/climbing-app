@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { loadView, resetViews, saveScroll, saveView, savedScroll } from "./viewState";
+import { clearViews, hasViews, loadView, resetViews, saveScroll, saveView, savedScroll } from "./viewState";
 
 describe("view state", () => {
   beforeEach(resetViews);
@@ -15,6 +15,16 @@ describe("view state", () => {
     saveView("p.f", false);
     expect(loadView("p.n", 5)).toBe(0);
     expect(loadView("p.f", true)).toBe(false);
+  });
+
+  it("clears one form's draft and leaves the others", () => {
+    saveView("log.new.notes", "made up note");
+    saveView("log.edit.1.notes", "another");
+    expect(hasViews("log.new.")).toBe(true);
+    clearViews("log.new.");
+    expect(hasViews("log.new.")).toBe(false);
+    expect(loadView("log.new.notes", "")).toBe("");
+    expect(loadView("log.edit.1.notes", "")).toBe("another");
   });
 
   it("remembers scroll per page, 0 by default", () => {
