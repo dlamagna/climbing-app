@@ -39,7 +39,7 @@ export default function Feedback() {
   const [text, setText] = useState("");
   const [priority, setPriority] = useState<FeedbackPriority | null>(null);
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: number; text: string; priority: FeedbackPriority | null } | null>(null);
   const [filter, setFilter] = usePageState("feedback.filter", NO_FILTER);
   const [pageNo, setPageNo] = usePageState("feedback.page", 1);
   const matching = data ? filterFeedback(data, filter) : [];
@@ -54,7 +54,7 @@ export default function Feedback() {
     if (!editing) return;
     setBusy(true);
     try {
-      savedToast(await send("PUT", `/feedback/${editing.id}`, { text: editing.text.trim() }), "Feedback updated");
+      savedToast(await send("PUT", `/feedback/${editing.id}`, { text: editing.text.trim(), priority: editing.priority }), "Feedback updated");
       setEditing(null);
       reload();
     } catch (e) {
@@ -137,7 +137,10 @@ export default function Feedback() {
               <li key={f.id}>
                 {editing?.id === f.id ? (
                   <div className="form">
-                    <textarea rows={4} aria-label="Feedback" value={editing.text} onChange={(e) => setEditing({ id: f.id, text: e.target.value })} />
+                    <textarea rows={4} aria-label="Feedback" value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value })} />
+                    <Field label="Priority" hint="optional">
+                      <Chips clearable options={PRIORITIES} value={editing.priority} onChange={(priority) => setEditing({ ...editing, priority })} />
+                    </Field>
                     <div className="row">
                       <button className="btn primary" disabled={busy || !editing.text.trim()} onClick={saveEdit}>
                         Save
@@ -155,7 +158,7 @@ export default function Feedback() {
                     <OverflowMenu
                       label="Feedback options"
                       items={[
-                        ...(f.status === "new" ? [{ label: "Edit", onSelect: () => setEditing({ id: f.id, text: f.text }) }] : []),
+                        ...(f.status === "new" ? [{ label: "Edit", onSelect: () => setEditing({ id: f.id, text: f.text, priority: f.priority }) }] : []),
                         { label: "Delete", danger: true, onSelect: () => remove(f.id) },
                       ]}
                     />
