@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { usePageState } from "../usePageState";
+import { clearViews, hasViews, loadView } from "../viewState";
 import { isQueued, savedToast, send, toast, useApi } from "../api";
 import { benchmarkBody } from "../benchmarkInputs";
 import { type InjuryDraft, EMPTY_DRAFT, QuickInjury, draftBody } from "../components/injury";
@@ -45,6 +47,9 @@ export default function Log() {
   const editId = query.get("edit");
   const presetDate = presetLogDate(query.get("date"), localToday());
   const { data, error } = useApi<Session>(editId ? `/sessions/${editId}` : null);
+  const [version, setVersion] = useState(0); // bumped to remount the form after discarding its draft
+  // What's typed but not saved is kept while you look at other pages (#141), separately for each edit.
+  const draftKey = editId ? `log.edit.${editId}.` : "log.new.";
 
   if (editId && !data) {
     return (
@@ -54,17 +59,30 @@ export default function Log() {
       </div>
     );
   }
-  return <SessionForm session={data} presetDate={presetDate} />;
+  const discard = () => {
+    clearViews(draftKey);
+    setVersion(version + 1);
+  };
+  return <SessionForm key={version} session={data} presetDate={presetDate} draftKey={draftKey} onDiscard={discard} />;
 }
 
-function SessionForm({ session, presetDate }: { session: Session | null; presetDate: string | null }) {
-  const [date, setDate] = useState(session?.date ?? presetDate ?? localToday());
+interface FormProps {
+  session: Session | null;
+  presetDate: string | null;
+  draftKey: string;
+  onDiscard: () => void;
+}
+
+function SessionForm({ session, presetDate, draftKey, onDiscard }: FormProps) {
+  // Only fields that were changed are stored, so untouched ones keep following their defaults.
+  const key = (field: string) => draftKey + field;
+  const [date, setDate] = usePageState(key("date"), session?.date ?? presetDate ?? localToday());
   // A new session can mix types (#108): with 2+ picked, minutes per type, saved as one session per type.
   // An edit is always one session, so one type.
-  const [types, setTypes] = useState<string[]>(session?.type ? [session.type] : []);
-  const [minutes, setMinutes] = useState<Record<string, number>>({});
+  const [types, setTypes] = usePageState<string[]>(key("types"), session?.type ? [session.type] : []);
+  const [minutes, setMinutes] = usePageState<Record<string, number>>(key("minutes"), {});
   const type = types[0] ?? null;
-  const [singleDuration, setDuration] = useState(session?.duration_min ?? 90);
+  const [singleDuration, setDuration] = usePageState(key("duration"), session?.duration_min ?? 90);
   const parts = logParts(types, minutes);
   const duration = parts ? parts.reduce((sum, p) => sum + p.duration_min, 0) : singleDuration;
   // Tags, outdoor and the grade go with the climbing part of a mixed session.
@@ -74,29 +92,35 @@ function SessionForm({ session, presetDate }: { session: Session | null; presetD
     setMinutes(next.length > 1 ? partMinutes(next, minutes, duration) : {});
     if (next.length === 1 && parts) setDuration(minutes[next[0]] ?? duration);
   }
-  const [rpe, setRpe] = useState<number | null>(session?.rpe ?? null);
-  const [grade, setGrade] = useState(session?.max_grade ?? "");
-  const [notes, setNotes] = useState(session?.notes ?? "");
-  const [tags, setTags] = useState<SessionTag[]>(parseTags(session?.tags));
-  const [outdoor, setOutdoor] = useState(Boolean(session?.outdoor)); // indoors unless picked (#33)
-  const [gym, setGym] = useState(session?.gym ?? "");
-  const [gymTouched, setGymTouched] = useState(Boolean(session));
+  const [rpe, setRpe] = usePageState<number | null>(key("rpe"), session?.rpe ?? null);
+  const [grade, setGrade] = usePageState(key("grade"), session?.max_grade ?? "");
+  const [notes, setNotes] = usePageState(key("notes"), session?.notes ?? "");
+  const [tags, setTags] = usePageState<SessionTag[]>(key("tags"), parseTags(session?.tags));
+  const [outdoor, setOutdoor] = usePageState(key("outdoor"), Boolean(session?.outdoor)); // indoors unless picked (#33)
+  const [typedGym, setGym] = usePageState(key("gym"), session?.gym ?? "");
+  const [gymTouched, setGymTouched] = usePageState(key("gymTouched"), Boolean(session));
   // Outdoor sessions have a location instead of a gym, each with its own history (#120).
   const { data: gymList } = useApi<KnownGym[]>("/gyms");
   const { data: locationList } = useApi<KnownGym[]>("/locations");
   const places = (outdoor ? locationList : gymList) ?? [];
   const noun = outdoor ? "location" : "gym";
-  const [injury, setInjury] = useState<InjuryDraft | null>(null);
-  const [linked, setLinked] = useState(true);
+  const [injury, setInjury] = usePageState<InjuryDraft | null>(key("injury"), null);
+  const [linked, setLinked] = usePageState(key("linked"), true);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<{ suggestions: Suggestions<Injury>; sessionId: number | null; next: string } | null>(null);
   const { data: injuries } = useApi<{ active: Injury[] }>("/injuries");
   const { data: todayView } = useApi<TodayView>(session ? null : `/today?date=${localToday()}`); // for readiness
-  const tests = useBenchmarkInputs(date, session?.benchmarks);
+  const tests = useBenchmarkInputs(date, session?.benchmarks, key("benchmarks"));
   // A new session starts at the most recently used gym (one tap to clear), to keep logging to a few taps.
+  const gym = gymTouched ? typedGym : (places[0]?.name ?? typedGym);
+  // A form with something in it keeps its date past midnight; opening it for another day moves it there.
+  const started = types.length > 0 || rpe !== null || notes !== "" || grade !== "";
   useEffect(() => {
-    if (!gymTouched && places.length) setGym(places[0].name);
-  }, [places, gymTouched]);
+    if (started) setDate(date);
+  }, [started]);
+  useEffect(() => {
+    if (presetDate && loadView<string | null>(key("date"), null)) setDate(presetDate);
+  }, []);
   const ready = type !== null && rpe !== null && (!injury || injury.part !== null);
   // The grade in the other system of its discipline as you type (#60); the session type tells Font from French.
   const parsedGrade = parseGrade(grade, climbType);
@@ -135,6 +159,7 @@ function SessionForm({ session, presetDate }: { session: Session | null; presetD
       if (session) {
         const result = await send("PUT", `/sessions/${session.id}`, body);
         savedToast(result, "Session updated");
+        clearViews(draftKey);
         afterSave(result, "#/history");
       } else {
         const result = await send("POST", "/sessions", body);
@@ -142,6 +167,7 @@ function SessionForm({ session, presetDate }: { session: Session | null; presetD
         const note = readinessNote(todayView?.readiness, { date, duration_min: duration, rpe: rpe! }, localToday());
         if (note) toast(`${what}${isQueued(result) ? " offline" : ""}. ${note}`, undefined, 7000);
         else savedToast(result, what);
+        clearViews(draftKey);
         afterSave(result, "#/today");
       }
     } catch (e) {
@@ -257,6 +283,11 @@ function SessionForm({ session, presetDate }: { session: Session | null; presetD
         <button className="btn primary block" disabled={!ready || busy} onClick={submit}>
           {ready ? "Save" : type === null || rpe === null ? "Pick what and how hard" : "Pick where the injury is"}
         </button>
+        {hasViews(draftKey) && (
+          <button type="button" className="link" onClick={onDiscard}>
+            {session ? "Discard changes" : "Clear form"}
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1,17 +1,17 @@
 // Inputs for the tests the plan expects on a session's date (issue #22). Kept separate from the Log page
 // so other "log the planned session" paths can reuse it.
 
-import { useState } from "react";
 import { useApi } from "../api";
 import { type BenchmarkInput, benchmarkInputs, benchmarkKey } from "../benchmarkInputs";
 import type { PlanEntry, SessionBenchmark } from "../types";
+import { usePageState } from "../usePageState";
 import { Field } from "./ui";
 
 // Re-reads the plan when the date changes; typed values are kept by test name across date changes.
-export function useBenchmarkInputs(date: string, saved: SessionBenchmark[] = []) {
+export function useBenchmarkInputs(date: string, saved: SessionBenchmark[] | undefined, stateKey: string) {
   const { data: plan } = useApi<PlanEntry[]>(`/plan?from=${date}&to=${date}`);
-  const [values, setValues] = useState<Record<string, string>>({});
-  const inputs = benchmarkInputs(plan ?? [], date, saved, values);
+  const [values, setValues] = usePageState<Record<string, string>>(stateKey, {});
+  const inputs = benchmarkInputs(plan ?? [], date, saved ?? [], values);
   const setValue = (name: string, value: string) => setValues((v) => ({ ...v, [benchmarkKey(name)]: value }));
   return { inputs, setValue };
 }
