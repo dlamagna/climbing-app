@@ -34,9 +34,11 @@ export class HttpError extends Error {
   }
 }
 
-async function throwIfFailed(res: Response) {
+// signOut is off when the request used a token other than the stored one (one being checked), whose rejection
+// says nothing about the stored sign-in.
+async function throwIfFailed(res: Response, signOut = true) {
   if (res.status === 401) {
-    window.dispatchEvent(new Event("climb:auth"));
+    if (signOut) window.dispatchEvent(new Event("climb:auth"));
     throw new AuthError("Wrong or missing app token");
   }
   if (!res.ok) {
@@ -80,7 +82,7 @@ async function request<T>(
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: abort.signal,
     });
-    await throwIfFailed(res);
+    await throwIfFailed(res, token === getToken());
     return (await res.json()) as T;
   } catch (e) {
     if (abort.signal.aborted) throw new TimeoutError("Request timed out");

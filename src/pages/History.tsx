@@ -65,7 +65,11 @@ export default function History() {
       </Card>
       <TrainingMix sessions={data.sessions} from={from} today={today} onChanged={reload} />
 
-      {dates.length === 0 && <p className="muted">Nothing logged yet.</p>}
+      {dates.length === 0 && (
+        <p className="muted">
+          Nothing logged in the last 8 weeks. <a href="#/log">Log a session</a> and it shows up here.
+        </p>
+      )}
       {dates.map((date) => {
         const c = data.checkins.find((x) => x.date === date);
         const sessions = data.sessions.filter((s) => s.date === date);

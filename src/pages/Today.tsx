@@ -400,6 +400,7 @@ export function CheckinForm({
 
 export function loadMessage(load: LoadStats): { tone: "" | "warn" | "bad"; text: string } {
   const { ratio_total: ratio, last7 } = load;
+  if (load.history_days === 0) return { tone: "", text: "Log a session and your training load shows up here." };
   if (load.baseline_status === "building") {
     return { tone: "", text: `Building baseline (${load.history_days}/28 days).` };
   }

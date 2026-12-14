@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchFile, savedToast, send, setToken, toast, useApi } from "../api";
 import { Card, Chips, Field, PageHeader } from "../components/ui";
+import { HomeScreenSteps, HostingNotice } from "../components/onboarding";
+import { isStandalone } from "../setup";
 import { type CustomColors, NO_COLORS, applyColors, colorProblem, getColors, setColors } from "../colors";
 import { THEMES, type Theme, applyTheme, getTheme, setTheme } from "../theme";
 
@@ -25,9 +27,6 @@ function AutoTextarea({ value, ...rest }: React.TextareaHTMLAttributes<HTMLTextA
   }, [value]);
   return <textarea ref={ref} className="autogrow" rows={2} value={value} {...rest} />;
 }
-
-const isStandalone = () =>
-  matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 
 // A home-screen web app on iOS has no download UI (a blob link opens a preview you can't leave), so
 // there the file goes to the share sheet, which has "Save to Files". Elsewhere it's a normal download.
@@ -143,6 +142,11 @@ export default function Settings() {
           <button className="btn block" disabled={!colors.bg && !colors.accent} onClick={resetColors}>Reset colours to default</button>
         </div>
       </Card>
+      {!isStandalone() && (
+        <Card title="Add to home screen">
+          <HomeScreenSteps />
+        </Card>
+      )}
       <Card title="Connect Claude">
         <p className="small">Add a custom connector in Claude (Settings → Connectors) with this URL, using your MCP token:</p>
         <code className="block-code">{location.origin}/mcp/&lt;MCP_TOKEN&gt;</code>
@@ -153,6 +157,7 @@ export default function Settings() {
         <button className="btn block" onClick={exportData} disabled={exporting}>
           {exporting ? "Exporting..." : "Export my data"}
         </button>
+        <HostingNotice />
       </Card>
       <button className="btn danger block" onClick={signOut}>Sign out of this phone</button>
     </div>

@@ -1,5 +1,7 @@
 import { type ComponentType, useEffect, useState } from "react";
-import { type ToastMessage, checkToken, flushOutbox, get, getToken, pendingCount, send, setToken, toast } from "./api";
+import { type ToastMessage, checkToken, flushOutbox, get, getToken, pendingCount, send, sendNow, setToken, toast } from "./api";
+import { SetupLink } from "./components/SetupLink";
+import { HostingNotice, Welcome } from "./components/onboarding";
 import Benchmarks from "./pages/Benchmarks";
 import CheckinEdit from "./pages/CheckinEdit";
 import Coach from "./pages/Coach";
@@ -15,6 +17,7 @@ import Settings from "./pages/Settings";
 import Timer from "./pages/Timer";
 import Today from "./pages/Today";
 import { coachInMore } from "./prefs";
+import { clearSetupToken, isStandalone, markSetupDone, pendingSetupToken, setupDone, tokenFromInput } from "./setup";
 import { activeTabFor, tabsFor } from "./tabs";
 import { saveScroll, savedScroll } from "./viewState";
 
@@ -87,6 +90,32 @@ export default function App() {
   const route = path.split("?")[0] || "today";
   const [message, setMessage] = useState<ToastMessage | null>(null);
   const [coachMore, setCoachMore] = useState(coachInMore);
+  const [link, setLink] = useState(pendingSetupToken);
+  const [linkFailed, setLinkFailed] = useState<{ notice: string; retry: string } | null>(null);
+  const [welcome, setWelcome] = useState(false);
+
+  useEffect(() => {
+    const onSetup = () => setLink(pendingSetupToken());
+    window.addEventListener("climb:setup", onSetup);
+    return () => window.removeEventListener("climb:setup", onSetup);
+  }, []);
+
+  // A new, empty account gets the welcome steps. One with data never does, and isn't asked about again.
+  useEffect(() => {
+    if (!authed || link !== null || setupDone() || pendingCount() > 0) return;
+    let live = true;
+    sendNow<{ fresh: boolean }>("GET", "/setup").then(
+      ({ fresh }) => {
+        if (!live) return;
+        if (fresh) setWelcome(true);
+        else markSetupDone();
+      },
+      () => {}, // offline: ask again next time
+    );
+    return () => {
+      live = false;
+    };
+  }, [authed, link]);
 
   useEffect(() => {
     const onAuth = () => setAuthed(false);
@@ -115,7 +144,59 @@ export default function App() {
     return () => clearTimeout(id);
   }, [message]);
 
-  if (!authed) return <TokenScreen onDone={() => setAuthed(true)} />;
+  const toastView = message && (
+    <div className="toast" role="status">
+      {message.message}
+      {message.action && (
+        <button
+          className="toast-action"
+          onClick={() => {
+            message.action!.run();
+            setMessage(null);
+          }}
+        >
+          {message.action.label}
+        </button>
+      )}
+    </div>
+  );
+
+  if (link !== null) {
+    return (
+      <SetupLink
+        token={link}
+        onDone={(outcome) => {
+          clearSetupToken();
+          setLink(null);
+          if (outcome === "signed-in") setAuthed(true);
+          if (outcome !== "rejected" && outcome !== "offline") return;
+          const notice =
+            outcome === "rejected"
+              ? "That setup link didn't work. Ask for a new one, or paste your app token."
+              : "No connection, so the setup link couldn't be checked. Try again with signal.";
+          if (authed) toast(notice, undefined, 8000);
+          else setLinkFailed({ notice, retry: outcome === "offline" ? link : "" });
+        }}
+      />
+    );
+  }
+
+  if (!authed) return <TokenScreen failed={linkFailed} onDone={() => setAuthed(true)} />;
+
+  if (welcome) {
+    return (
+      <>
+        <Welcome
+          onDone={() => {
+            markSetupDone();
+            setWelcome(false);
+            location.hash = "#/today";
+          }}
+        />
+        {toastView}
+      </>
+    );
+  }
 
   const Page = ROUTES[route] ?? Today;
   const activeTab = activeTabFor(route, coachMore, MORE_ROUTES);
@@ -126,22 +207,7 @@ export default function App() {
         <Page />
       </main>
       {pendingCount() > 0 && <div className="pending">{pendingCount()} unsynced</div>}
-      {message && (
-        <div className="toast" role="status">
-          {message.message}
-          {message.action && (
-            <button
-              className="toast-action"
-              onClick={() => {
-                message.action!.run();
-                setMessage(null);
-              }}
-            >
-              {message.action.label}
-            </button>
-          )}
-        </div>
-      )}
+      {toastView}
       <nav className="tabbar">
         {tabsFor(coachMore).map((t) => (
           <a key={t.route} href={`#/${t.route}`} className={t.route === activeTab ? "on" : ""}>
@@ -154,16 +220,17 @@ export default function App() {
   );
 }
 
-function TokenScreen({ onDone }: { onDone: () => void }) {
-  const [value, setValue] = useState(getToken() ?? "");
-  const [error, setError] = useState<string | null>(null);
+function TokenScreen({ failed, onDone }: { failed: { notice: string; retry: string } | null; onDone: () => void }) {
+  const [value, setValue] = useState(failed?.retry || (getToken() ?? ""));
+  const [error, setError] = useState<string | null>(failed?.notice ?? null);
   const [busy, setBusy] = useState(false);
 
   async function submit() {
     setBusy(true);
     try {
-      await checkToken(value.trim());
-      setToken(value.trim());
+      const token = tokenFromInput(value);
+      await checkToken(token);
+      setToken(token);
       onDone();
     } catch (e) {
       setError(e instanceof TypeError ? "No connection - try again with signal." : "That token didn't work.");
@@ -176,13 +243,19 @@ function TokenScreen({ onDone }: { onDone: () => void }) {
     <div className="page narrow">
       <header className="page-head">
         <h1>Climb Log</h1>
-        <p className="muted">Paste your app token (the APP_TOKEN secret). You only need to do this once on this phone.</p>
+        <p className="muted">
+          {isStandalone()
+            ? "Paste the sign-in code you copied, your setup link or your app token."
+            : "Open your setup link, or paste it or your app token (the APP_TOKEN secret) here."}{" "}
+          You only need to do this once on this phone.
+        </p>
       </header>
       <div className="form">
-        <input type="password" autoComplete="current-password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="App token" />
+        <input type="password" autoComplete="current-password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="App token or setup link" />
         {error && <p className="error">{error}</p>}
         <button className="btn primary block" disabled={!value.trim() || busy} onClick={submit}>Continue</button>
       </div>
+      <HostingNotice />
     </div>
   );
 }

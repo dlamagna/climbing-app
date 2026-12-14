@@ -82,8 +82,16 @@ in Cloudflare.
 
 ### Then, either way
 
-**On the iPhone:** open the URL in Safari → Share → *Add to Home Screen*. Open it from the home screen
-and paste the APP_TOKEN once.
+**Sign in.** The setup link `https://climbing-app.<you>.workers.dev/#setup=<APP_TOKEN>` signs the app in: the
+app reads the token and removes it from the address at once. The part after `#` is not sent to the server, but
+the link is as secret as the token, so only share it privately. A new, empty copy then shows two short
+welcome steps (home screen, then goal, climbing days and timezone), both skippable.
+
+**On the iPhone:** open the URL in Safari → Share → *Add to Home Screen*. If the home screen app asks you to
+sign in, paste the sign-in code (the welcome steps and More → Profile & settings have a button to copy it), the
+setup link or the APP_TOKEN.
+
+**Hosting for someone else.** Whoever hosts a copy can read everything stored in it, and the app says so.
 
 **Claude app (phone + web):** on claude.ai, Settings → Connectors → *Add custom connector*, URL
 `https://climbing-app.<you>.workers.dev/mcp/<MCP_TOKEN>`. It then shows up in the iPhone app too.
