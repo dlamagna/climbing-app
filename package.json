@@ -19,6 +19,10 @@
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "serve": "npm run build && wrangler dev",
     "deploy": "npm run build && npm run db:migrate:remote && wrangler deploy",
+    "instance:new": "node scripts/instances.mjs new",
+    "instance:deploy": "node scripts/instances.mjs deploy",
+    "instance:export": "node scripts/instances.mjs export",
+    "instance:remove": "node scripts/instances.mjs remove",
     "demo": "vite --config vite.demo.config.ts",
     "build:demo": "tsc -p demo/tsconfig.json --noEmit && vite build --config vite.demo.config.ts"
   },

@@ -3,5 +3,6 @@ dist
 .wrangler
 .dev.vars
 .tokens
+.instances/
 .claude/worktrees/
 dist-demo
