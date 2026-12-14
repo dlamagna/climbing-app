@@ -10,6 +10,7 @@ import {
 } from "./benchmarks";
 import { CHECKIN_COLUMNS, checkinUpsertSql } from "./checkins";
 import { climbingDaysContext, currentClimbingDays, ensureWeeklyQuestion, lastRun, lastUpdate, openQuestions, pendingQuestions } from "./coach";
+import { COACH_KEY, coachEnabled } from "./coachSwitch";
 import { connectorUsed } from "./connector";
 import { FINGER_TYPES, addDays, computeLoadStats, loadWindow, mondayOf, type LoadRow } from "./load";
 import { CLIMB_DAYS_AHEAD } from "./coachTopics";
@@ -59,11 +60,12 @@ async function all<T = Row>(db: D1Database, sql: string, ...params: unknown[]): 
 
 export async function getProfile(db: D1Database): Promise<Record<string, string>> {
   const rows = await all<{ key: string; value: string }>(db, "SELECT key, value FROM profile ORDER BY key");
-  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  return Object.fromEntries(rows.filter((r) => r.key !== COACH_KEY).map((r) => [r.key, r.value])); // the switch isn't a fact
 }
 
 export async function updateProfile(db: D1Database, values: Record<string, string | null>) {
-  const stmts = Object.entries(values).map(([key, value]) =>
+  const facts = Object.entries(values).filter(([key]) => key !== COACH_KEY); // only setCoachEnabled writes it
+  const stmts = facts.map(([key, value]) =>
     value === null || value === ""
       ? db.prepare("DELETE FROM profile WHERE key = ?").bind(key)
       : db
@@ -331,8 +333,9 @@ function weekSummaryOf(
 }
 
 export async function todayView(db: D1Database, today: string) {
-  // The weekly "which days" question (#54), before reading questions. Not before a coach is connected (#148).
-  if (await connectorUsed(db)) await ensureWeeklyQuestion(db, today);
+  // The weekly "which days" question (#54), before reading questions. Not before a coach is connected (#148),
+  // nor while the coach is switched off.
+  if ((await connectorUsed(db)) && (await coachEnabled(db))) await ensureWeeklyQuestion(db, today);
   const [checkin, lastCheckin, plan, coachNotes, sessions, injuries, load, week, questions, coachUpdate, climbingDays] = await Promise.all([
     db.prepare("SELECT * FROM checkins WHERE date = ?").bind(today).first(),
     db.prepare("SELECT * FROM checkins WHERE date < ? ORDER BY date DESC LIMIT 1").bind(today).first(),

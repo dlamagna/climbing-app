@@ -16,8 +16,9 @@ export const BASE_TABS: Tab[] = [
   { route: "more", label: "More", icon: "≡" },
 ];
 
-export function tabsFor(coachInMore: boolean): Tab[] {
-  if (coachInMore) return BASE_TABS;
+// coachOn: the "Claude coach" switch; off, there is no Coach tab wherever it was.
+export function tabsFor(coachInMore: boolean, coachOn = true): Tab[] {
+  if (coachInMore || !coachOn) return BASE_TABS;
   const tabs = [...BASE_TABS];
   tabs.splice(3, 0, COACH_TAB);
   return tabs;

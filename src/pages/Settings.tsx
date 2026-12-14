@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchFile, savedToast, send, setToken, toast, useApi } from "../api";
 import { AddCoach } from "../components/addCoach";
+import { refreshCoachSwitch, saveCoachSwitch, useCoachEnabled } from "../coachSwitch";
 import { Card, Chips, Field, PageHeader } from "../components/ui";
 import { HomeScreenSteps, HostingNotice } from "../components/onboarding";
 import { isStandalone } from "../setup";
@@ -53,7 +54,43 @@ async function saveFile(file: File) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+// The "Claude coach" switch, saved with the account (worker/coachSwitch.ts).
+function CoachSwitch({ on }: { on: boolean | undefined }) {
+  const [busy, setBusy] = useState(false);
+  useEffect(() => void refreshCoachSwitch(), []);
+
+  async function pick(v: "on" | "off" | null) {
+    if (!v || busy || (v === "on") === on) return;
+    setBusy(true);
+    try {
+      await saveCoachSwitch(v === "on");
+    } catch (e) {
+      toast(e instanceof TypeError ? "Changing this needs a connection" : (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Claude coach">
+      <p className="small">
+        Your own Claude account can read your log and write your plan and notes. Switched off, the app works without any of that. Saved for
+        all your devices.
+      </p>
+      <Chips
+        options={[
+          { value: "off" as const, label: "Off" },
+          { value: "on" as const, label: "On" },
+        ]}
+        value={on === undefined ? null : on ? "on" : "off"}
+        onChange={pick}
+      />
+    </Card>
+  );
+}
+
 export default function Settings() {
+  const coach = useCoachEnabled();
   const { data } = useApi<Record<string, string>>("/profile");
   const [profile, setProfile] = useState<Record<string, string>>({});
   useEffect(() => { if (data) setProfile(data); }, [data]);
@@ -115,7 +152,7 @@ export default function Settings() {
     <div className="page">
       <PageHeader title="Profile & settings" back="#/more" />
       <Card title="Profile" >
-        <p className="muted small">Claude reads this when planning and recommending.</p>
+        {coach && <p className="muted small">Claude reads this when planning and recommending.</p>}
         <div className="form">
           {FIELDS.map((f) => (
             <Field key={f.key} label={f.label}>
@@ -148,7 +185,8 @@ export default function Settings() {
           <HomeScreenSteps />
         </Card>
       )}
-      <AddCoach />
+      <CoachSwitch on={coach} />
+      {coach && <AddCoach />}
       <Card title="Your data">
         <p className="small">Download everything you've logged as one JSON file, to keep as a backup or open elsewhere.</p>
         <button className="btn block" onClick={exportData} disabled={exporting}>

@@ -6,7 +6,7 @@
 
 Personal climbing-training app for the phone: a 3-tap morning check-in (sleep, feeling, drinks, protein),
 session logging with automatic training load, a customisable hangboard timer, injury tracking that only
-appears when you're injured, and a plan + coach notes that Claude writes for you over MCP.
+appears when you're injured, and, if you switch it on, a plan + coach notes that Claude writes for you over MCP.
 
 **Try it: [dlamagna.github.io/climbing-app](https://dlamagna.github.io/climbing-app/)**. The app on a
 made-up climber's sample data, running entirely in your browser (see [Public demo](#public-demo)).
@@ -22,9 +22,9 @@ Claude app / Claude Code ─────/mcp──▶        ″
 
 ## Deploy your own copy
 
-You need a free [Cloudflare](https://dash.cloudflare.com/sign-up) account, a [GitHub](https://github.com)
-account, and a Claude plan that supports custom connectors. Each copy has its own database: nobody else,
-including the maintainer, can see your data.
+You need a free [Cloudflare](https://dash.cloudflare.com/sign-up) account and a [GitHub](https://github.com)
+account. The Claude coach is optional and needs a Claude plan that supports custom connectors. Each copy has
+its own database: nobody else, including the maintainer, can see your data.
 
 First generate two random tokens and keep them in a password manager. You can't read them back from
 Cloudflare later.
@@ -94,14 +94,20 @@ setup link or the APP_TOKEN.
 
 **Hosting for someone else.** Whoever hosts a copy can read everything stored in it, and the app says so.
 
-**Claude app (phone + web):** open More → Coach in the app and tap *Add a coach*: it opens Claude's
-add-connector dialog with the name and URL filled in (free and paid accounts; a free account allows one
-custom connector). Or by hand: on claude.ai, Customize → Connectors → *Add custom connector*, URL
-`https://climbing-app.<you>.workers.dev/mcp/<MCP_TOKEN>`. It then shows up in the iPhone app too. The Coach
-tab shows only these steps until Claude has used the connector once. Instances with `INSTANCE_ID` set offer
-no issue or feedback triage tools.
+**Claude coach: off until you switch it on.** A new copy has no Claude features. To use them, switch **Claude
+coach** on under More → Profile & settings (saved with the account, so on all your devices). A copy that
+already held data when the switch was added stays on. While it is off the app shows no coach, the connector
+refuses every tool and prompt, and nothing starts a routine or creates coach questions. The connector can't
+change the switch. Logging and a plan you add by hand work either way.
 
-**Claude Code:**
+**Claude app (phone + web):** with the switch on, open More → Coach in the app and tap *Add a coach*: it opens
+Claude's add-connector dialog with the name and URL filled in (free and paid accounts; a free account allows
+one custom connector). Or by hand: on claude.ai, Customize → Connectors → *Add custom connector*, URL
+`https://climbing-app.<you>.workers.dev/mcp/<MCP_TOKEN>`. It then shows up in the iPhone app too. The Coach
+tab shows only these steps until Claude has used the connector once. Instances with `INSTANCE_ID` set offer no
+issue or feedback triage tools.
+
+**Claude Code** (switch Claude coach on first):
 
 ```sh
 claude mcp add --transport http climbing https://climbing-app.<you>.workers.dev/mcp \
@@ -142,7 +148,7 @@ straight away. Otherwise it:
 - may ask you questions, shown as one-tap cards on the Coach tab
 - sorts feedback you sent from the app into GitHub issues
 
-Everything coach-related lives on the **Coach** page, under More (a switch at the bottom of that page moves it
+With Claude coach switched on, everything coach-related lives on the **Coach** page, under More (a switch at the bottom of that page moves it
 into the bottom bar): questions, the latest note and review, coach
 activity, and notes you send. You choose your climbing days with the weekly pop-up (on Today; it can be
 turned off on the Coach tab) or with **Plan my climbing days** on the Coach tab.

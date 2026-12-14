@@ -69,6 +69,8 @@ Feedback sent before the picker existed has no priority, so the review picks one
 
 You need:
 - your own deployed copy of the app (see [Deploy](../README.md#deploy-your-own-copy))
+- **Claude coach** switched on in the app (More → Profile & settings). While it is off the review's tools are
+  refused and nothing starts it
 - the climbing-app connector added in the Claude app (Settings → Connectors). The routine uses the same
   connector.
 - a Claude plan that includes Claude Code routines. Each run uses some of your plan's usage, like any Claude
@@ -140,6 +142,7 @@ any Claude chat that has the connector.
 
 | Symptom | Likely cause |
 |---|---|
+| The run stops with "Claude coach is turned off in the app" | Switch **Claude coach** on under More → Profile & settings, or pause the routine |
 | The run can't find `start_daily_review` | The connector isn't attached to the routine, or the deployed app is older than this feature |
 | Every run says "no_change" though you trained | The session was logged after the run started; it will be picked up the next night. Or the run failed before `record_coach_run`; check the run log |
 | A review on a day with nothing new | Fewer than 3 of the next 7 days had a plan entry, so the run filled them |

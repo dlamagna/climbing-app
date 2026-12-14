@@ -44,7 +44,9 @@ logging.
 3. Send the two links to the person privately.
    - On the phone: open the setup link in Safari, then Share → *Add to Home Screen*. If the app still asks
      for a token, paste the part after `#setup=`.
-   - In Claude: Settings → Connectors → *Add custom connector*, with the connector URL.
+   - Only if they want a coach: in the app, switch **Claude coach** on (More → Profile & settings). It is off
+     on a new copy, and the connector refuses every request while it is off. Then, in Claude: Settings →
+     Connectors → *Add custom connector*, with the connector URL.
 
 If a step fails, fix the cause and run `npm run instance:new -- u2 --resume`. It keeps the database and the
 tokens and repeats the remaining steps. Without `--resume`, the command refuses an id that already has a

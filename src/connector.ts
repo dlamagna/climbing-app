@@ -9,6 +9,7 @@ export function claudeConnectorLink(url: string, name = CONNECTOR_NAME): string 
 
 // GET /api/coach/connector.
 export interface ConnectorStatus {
+  enabled: boolean; // the "Claude coach" switch (worker/coachSwitch.ts)
   used: boolean;
   automatic: boolean; // logging a session starts the review by itself
   triage: boolean; // feedback is triaged into GitHub issues (owner's deployment only)

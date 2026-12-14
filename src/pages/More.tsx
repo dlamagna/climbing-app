@@ -1,4 +1,5 @@
 import { useApi } from "../api";
+import { useCoachEnabled } from "../coachSwitch";
 import { PageHeader } from "../components/ui";
 import type { ConnectorStatus } from "../connector";
 import { feedbackCopy } from "../feedbackCopy";
@@ -7,22 +8,24 @@ import { hardRefreshBrowser } from "../hardRefresh";
 
 const COACH_LINK = { href: "#/coach", title: "Coach", sub: "Notes, questions and reviews from Claude" };
 
-const LINKS = [
-  { href: "#/plan", title: "Plan", sub: "Upcoming sessions (Claude can write these)" },
+const links = (coach: boolean) => [
+  { href: "#/plan", title: "Plan", sub: coach ? "Upcoming sessions (Claude can write these)" : "Upcoming sessions" },
   { href: "#/injuries", title: "Injuries", sub: "Report one - adds a daily pain check until it's healed" },
   { href: "#/benchmarks", title: "Benchmarks", sub: "Test results and bodyweight over time" },
   { href: "#/grades", title: "Grade table", sub: "Font and V for boulders, French and YDS for routes" },
-  { href: "#/settings", title: "Profile & settings", sub: "Goal, trip, availability, connecting Claude, export" },
+  { href: "#/settings", title: "Profile & settings", sub: coach ? "Goal, trip, availability, connecting Claude, export" : "Goal, trip, availability, export" },
   { href: "#/feedback", title: "App feedback", sub: "" }, // depends on the instance, see below
 ];
 
 export default function More() {
-  const feedbackSub = feedbackCopy(useApi<ConnectorStatus>("/coach/connector").data?.triage).menu;
+  const coach = useCoachEnabled() === true;
+  const triage = useApi<ConnectorStatus>("/coach/connector").data?.triage;
+  const feedbackSub = feedbackCopy(coach && triage).menu;
   return (
     <div className="page">
       <PageHeader title="More" />
       <nav className="menu">
-        {(coachInMore() ? [COACH_LINK, ...LINKS] : LINKS).map((l) => (
+        {(coach && coachInMore() ? [COACH_LINK, ...links(coach)] : links(coach)).map((l) => (
           <a key={l.href} href={l.href}>
             <strong>{l.title}</strong>
             <span className="muted small">{l.href === "#/feedback" ? feedbackSub : l.sub}</span>

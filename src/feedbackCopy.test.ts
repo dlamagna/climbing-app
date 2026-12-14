@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AddCoach } from "./components/addCoach";
+import { setCoachSwitch } from "./coachSwitch";
 import type { ConnectorStatus } from "./connector";
 import Feedback from "./pages/Feedback";
 import More from "./pages/More";
@@ -17,10 +18,11 @@ vi.mock("./api", () => ({
 }));
 
 const render = (page: () => unknown) => renderToStaticMarkup(createElement(page as () => null));
-const connected = (over: Partial<ConnectorStatus> = {}): ConnectorStatus => ({ used: true, automatic: false, triage: true, ...over });
+const connected = (over: Partial<ConnectorStatus> = {}): ConnectorStatus => ({ enabled: true, used: true, automatic: false, triage: true, ...over });
 
 beforeEach(() => {
   status = connected();
+  setCoachSwitch(true);
 });
 
 describe("#148 feedback wording", () => {
