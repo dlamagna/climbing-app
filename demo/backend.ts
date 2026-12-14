@@ -135,6 +135,9 @@ export function interceptFetch(backend: DemoBackend) {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
     if (url.origin !== location.origin) throw new TypeError("The demo doesn't connect to anything outside this page");
     if (!/^\/(api|mcp)(\/|$)/.test(url.pathname)) return real(input, init);
+    // There is nothing to connect Claude to: the demo's "server" only exists in this page.
+    if (url.pathname === "/api/coach/connector/url")
+      return Response.json({ url: null, problem: "The demo has nothing to connect. On your own copy, this adds it to your Claude account." });
     return backend.fetch(new Request(url, input instanceof Request ? input : init));
   };
 }

@@ -23,8 +23,10 @@ import {
 } from "./db";
 import { parseExpectedBenchmarks, sessionBenchmarkWrites } from "./benchmarks";
 import { addClimberNote, addFeedback, answerQuestion, coachActivity, deleteFeedback, editFeedback, listClimberNotes, listFeedback, setClimbingDays } from "./coach";
+import { connectorUrl, connectorUsed } from "./connector";
 import { BadRequest, NotFound } from "./errors";
 import { withIssueStatus } from "./github";
+import { isOwnerInstance } from "./instance";
 import { isRoutineName, routinesAvailable } from "./routines";
 import { autoStartStatus, startAfterWrite, startFromApp } from "./autoStart";
 import { buildExport, exportFilename, quoteIdent, toCsv, userTables } from "./export";
@@ -453,6 +455,16 @@ api.post("/coach/notes", async (c) => c.json({ id: await addClimberNote(c.env.DB
 api.get("/coach/runs", async (c) =>
   c.json({ ...(await coachActivity(c.env.DB, Number(c.req.query("limit") ?? 30))), auto: await autoStartStatus(c.env) }),
 );
+
+// Connecting a Claude account (#148). The status is safe to cache on the phone; the URL contains MCP_TOKEN, so it
+// has its own request that the app never stores.
+api.get("/coach/connector", async (c) =>
+  c.json({ used: await connectorUsed(c.env.DB), automatic: routinesAvailable(c.env).review, triage: isOwnerInstance(c.env) }),
+);
+api.get("/coach/connector/url", (c) => {
+  c.header("Cache-Control", "no-store");
+  return c.json({ url: connectorUrl(new URL(c.req.url).origin, c.env.MCP_TOKEN) });
+});
 
 // Start the coach review or the issue worker now, from Coach → Coach activity (needs the routine's
 // API trigger secrets; see worker/routines.ts). The same triggers start them after a logged session.

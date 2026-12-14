@@ -13,6 +13,7 @@ import {
   saveNotes,
   trainingChecklist,
 } from "./checklists";
+import { REVIEW_PROMPT_TEXT } from "./coachTopics";
 import { type Env, getPlan } from "./db";
 import { isIsoDate } from "./injury-dates";
 import { type Tool, dateSchema, todayFor } from "./mcp-common";
@@ -93,8 +94,7 @@ export const REVIEW_PROMPT = {
   arguments: [],
 };
 
-export const REVIEW_PROMPT_TEXT =
-  "Run the daily coach review for the climbing app: call start_daily_review and follow its instructions exactly.";
+export { REVIEW_PROMPT_TEXT };
 
 // prompts/list and prompts/get. Returns the JSON-RPC result, or throws InvalidParams (-32602).
 export async function handlePromptRequest(method: "prompts/list" | "prompts/get", params: any, load: ChecklistLoader) {

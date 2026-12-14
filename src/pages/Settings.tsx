@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchFile, savedToast, send, setToken, toast, useApi } from "../api";
+import { AddCoach } from "../components/addCoach";
 import { Card, Chips, Field, PageHeader } from "../components/ui";
 import { HomeScreenSteps, HostingNotice } from "../components/onboarding";
 import { isStandalone } from "../setup";
@@ -147,11 +148,7 @@ export default function Settings() {
           <HomeScreenSteps />
         </Card>
       )}
-      <Card title="Connect Claude">
-        <p className="small">Add a custom connector in Claude (Settings → Connectors) with this URL, using your MCP token:</p>
-        <code className="block-code">{location.origin}/mcp/&lt;MCP_TOKEN&gt;</code>
-        <p className="small">Then ask things like <em>"How should I train today?"</em> or <em>"How did my sleep and drinking affect my sessions this month?"</em></p>
-      </Card>
+      <AddCoach />
       <Card title="Your data">
         <p className="small">Download everything you've logged as one JSON file, to keep as a backup or open elsewhere.</p>
         <button className="btn block" onClick={exportData} disabled={exporting}>

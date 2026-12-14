@@ -1,7 +1,7 @@
 // MCP tools for the daily coach review (#52): start_daily_review (what changed since the last run, plus the
 // review steps), ask_question / close_questions (questions shown on the app's Coach tab) and
 // record_coach_run (logs the run; its seen_through is where the next one starts), and resolve_feedback (what
-// was done with feedback typed in the app). Logic is in worker/coach.ts.
+// was done with feedback typed in the app; owner instance only). Logic is in worker/coach.ts.
 
 import {
   DEFAULT_EXPIRY_DAYS,
@@ -20,16 +20,17 @@ import {
   resolveFeedback,
   startReview,
 } from "./coach";
+import { isOwnerInstance } from "./instance";
 import { type Tool, dateSchema, todayFor } from "./mcp-common";
 
 export const COACH_TOOLS: Tool[] = [
   {
     name: "start_daily_review",
     description:
-      "First call of the scheduled daily coach review (also fine to call by hand). Returns checked_at, the last run, review_needed with reasons, what was written since the last run (sessions logged or edited, new injuries, injury updates, profile keys changed, plan entries added by hand, answered and skipped questions, app feedback not handled yet, check-in and benchmark counts), planned_days_ahead, climbing_days (the climber's latest pick of climbing days, as dates), open questions, and the review instructions to follow.",
+      "First call of the scheduled daily coach review (also fine to call by hand). Returns checked_at, the last run, review_needed with reasons, what was written since the last run (sessions logged or edited, new injuries, injury updates, profile keys changed, plan entries added by hand, answered and skipped questions, app feedback not handled yet (only where this server handles it), check-in and benchmark counts), planned_days_ahead, climbing_days (the climber's latest pick of climbing days, as dates), open questions, and the review instructions to follow.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
-    run: async (_a, env) => startReview(env.DB, await todayFor(env)),
+    run: async (_a, env) => startReview(env.DB, await todayFor(env), { triage: isOwnerInstance(env) }),
   },
   {
     name: "ask_question",
@@ -65,6 +66,7 @@ export const COACH_TOOLS: Tool[] = [
   },
   {
     name: "resolve_feedback",
+    enabled: isOwnerInstance,
     description:
       "Record what was done with an app feedback item (start_daily_review's changes.new_feedback): 'filed' as a new issue, 'duplicate' of an existing issue (both need issue_number), or 'declined'. The reply is shown to the climber next to their feedback in the app.",
     inputSchema: {

@@ -474,7 +474,8 @@ export function reviewDecision(
   return { review_needed: reasons.length > 0, reasons };
 }
 
-export const REVIEW_INSTRUCTIONS = `You are running the climber's scheduled daily coach review. Nobody is watching: don't ask
+// triage = false on added instances (#148): their reviews never handle app feedback or file issues.
+export const reviewInstructions = (triage: boolean) => `You are running the climber's scheduled daily coach review. Nobody is watching: don't ask
 the climber anything in chat, work only through these tools.
 
 1. If review_needed is false: call record_coach_run with outcome "no_change", seen_through = checked_at and no
@@ -534,7 +535,7 @@ the climber anything in chat, work only through these tools.
    recently skipped. Withdraw open questions that no longer matter with close_questions. A pain or injury
    word in a session note: ask about it rather than recording an injury yourself.
 
-7. App feedback (changes.new_feedback, typed by the climber in the app about the app itself): decide for each
+${triage ? `7. App feedback (changes.new_feedback, typed by the climber in the app about the app itself): decide for each
    one. A real bug or a useful idea: call list_issues; if an open issue already covers it, resolve_feedback
    "duplicate" with that issue_number (and say so in the reply). Otherwise file it with report_issue: labels
    (bug / enhancement / ...), a priority, a milestone when one fits (it is then listed in the roadmap), then
@@ -547,12 +548,13 @@ the climber anything in chat, work only through these tools.
    trips, names, devices). If report_issue isn't available, leave the feedback as it is and say so in the
    summary.
 
-8. Finish with record_coach_run: outcome "updated" if you changed anything (plan, note, profile, questions,
-   feedback), else "no_change"; a one or two line summary the climber reads in the app ("Moved Thursday's board session
+` : ""}${triage ? 8 : 7}. Finish with record_coach_run: outcome "updated" if you changed anything (plan, note, profile, questions${triage ? ",\n   feedback" : ""}), else "no_change"; a one or two line summary the climber reads in the app ("Moved Thursday's board session
    to Friday after two hard days"); changes as a short list; seen_through = checked_at.
 
-Never log, edit or delete sessions, check-ins or injuries in a review, and file GitHub issues only for app
-feedback (step 7).`;
+Never log, edit or delete sessions, check-ins or injuries in a review${triage ? `, and file GitHub issues only for app
+feedback (step 7)` : ""}.`;
+
+export const REVIEW_INSTRUCTIONS = reviewInstructions(true);
 
 // --- D1 ---------------------------------------------------------------------------------------------
 
@@ -819,7 +821,7 @@ export async function plannedDaysAhead(db: D1Database, today: string): Promise<n
 }
 
 // start_daily_review: the cheap first call of every run.
-export async function startReview(db: D1Database, today: string) {
+export async function startReview(db: D1Database, today: string, { triage = true } = {}) {
   const checked_at = nowStamp();
   await ensureWeeklyQuestion(db, today);
   const last = await lastRun(db);
@@ -830,6 +832,8 @@ export async function startReview(db: D1Database, today: string) {
     currentClimbingDays(db, today),
     todayPlanAndSessions(db, today),
   ]);
+  // Without triage nothing resolves feedback, so it must not be listed or ask for a review every time.
+  if (!triage) changes.new_feedback = [];
   const climbing_days = climbingDaysContext(picked);
   const today_check = todayCheck(today, climbing_days, todayRows.entries, todayRows.sessionTypes);
   const decision = reviewDecision(last, changes, ahead, today_check);
@@ -843,6 +847,6 @@ export async function startReview(db: D1Database, today: string) {
     today_check,
     changes,
     open_questions: pending.open,
-    instructions: REVIEW_INSTRUCTIONS,
+    instructions: reviewInstructions(triage),
   };
 }

@@ -6,10 +6,12 @@ const encoder = new TextEncoder();
 // (easy to do from the Deploy to Cloudflare form) must not be usable by anyone who has read the example.
 export const PLACEHOLDER_PREFIX = "replace-me";
 
+export const isPlaceholder = (token: string): boolean => token.startsWith(PLACEHOLDER_PREFIX);
+
 // Fails closed: an unset secret, or one still holding the example placeholder, rejects everything.
 export function tokenMatches(given: string | undefined, expected: string | undefined): boolean {
   if (!given || !expected) return false;
-  if (expected.startsWith(PLACEHOLDER_PREFIX)) return false;
+  if (isPlaceholder(expected)) return false;
   const a = encoder.encode(given);
   const b = encoder.encode(expected);
   return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b);

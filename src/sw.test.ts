@@ -170,4 +170,9 @@ describe("fetch", () => {
   it("leaves API calls to the app", () => {
     expect(fetchEvent(request("/api/overview"))).toBeUndefined();
   });
+
+  it("#148 never touches the connector URL, which contains the MCP token", () => {
+    expect(fetchEvent(request("/api/coach/connector/url"))).toBeUndefined();
+    expect(fetchEvent(request("/mcp/abc"))).toBeUndefined();
+  });
 });

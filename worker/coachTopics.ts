@@ -1,5 +1,9 @@
 // Shared by the worker (worker/coach.ts) and the app (src/coachAnswers.ts): no D1 here.
 
+// Starts a review from any Claude chat with the connector: the daily_review MCP prompt, and the app's copy button.
+export const REVIEW_PROMPT_TEXT =
+  "Run the daily coach review for the climbing app: call start_daily_review and follow its instructions exactly.";
+
 // Topic prefix of the weekly "which days will you climb" question (#54): 'week_days:<Monday>'.
 export const WEEK_TOPIC = "week_days";
 // Its chip for a week without climbing; picking it clears the days in the app.
