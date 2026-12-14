@@ -40,6 +40,7 @@ export default function Injuries() {
         <button className="link" onClick={() => setReviewing(true)}>Review past session notes for injuries</button>
       )}
       {error && <p className="error">{error}</p>}
+      {data && data.active.length + data.resolved.length === 0 && <p className="muted">No injuries tracked.</p>}
       {data?.active.map((inj) => (
         <Card key={inj.id} tone="warn" title={injuryName(inj)}
           action={resolving !== inj.id && editing !== inj.id && (

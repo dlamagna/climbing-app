@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { savedToast, send } from "../api";
 import { addDays, dayLabel, localDateOf, shortDay } from "../dates";
-import { popupsEnabled } from "../prefs";
+import { popupsEnabled, welcomedOn } from "../prefs";
 import { MAX_COACH_NOTE, NO_CLIMBING, climbingDaysBody, coachNoteBody, isWeekly, multiAnswer, plannerDays, togglePick } from "../coachAnswers";
 import type { CoachQuestion, CoachRun } from "../types";
 import { StepList } from "./StepList";
@@ -132,7 +132,7 @@ function setLaterDay(id: number, day: string) {
 export function WeeklyPopup({ questions, today, onAnswered }: { questions: CoachQuestion[]; today: string; onAnswered: (id: number) => void }) {
   const q = questions.find(isWeekly);
   const [hidden, setHidden] = useState<number | null>(null);
-  if (!q || hidden === q.id || laterDay(q.id) === today || !popupsEnabled()) return null;
+  if (!q || hidden === q.id || laterDay(q.id) === today || !popupsEnabled() || welcomedOn() === today) return null;
   return (
     <div className="popup-backdrop" role="dialog" aria-modal="true" aria-label="This week">
       <div className="popup card">

@@ -42,7 +42,8 @@ async function fetchAndCache(request) {
   const res = await fetch(request);
   if (res.ok) {
     const cache = await caches.open(CACHE);
-    await cache.put(request, res.clone());
+    // A request's URL can carry the fragment, and a setup link has the sign-in token there (#150).
+    await cache.put(request.url.includes("#") ? request.url.split("#")[0] : request, res.clone());
   }
   return res;
 }
