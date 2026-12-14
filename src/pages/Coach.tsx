@@ -167,7 +167,7 @@ function TabSetting() {
   return (
     <Card title="Coach tab">
       <p className="small">
-        Move Coach from the bottom bar into More to free a slot. You can still open it from More. Saved on this phone.
+        Coach is under More. You can move it into the bottom bar instead. Saved on this phone.
       </p>
       <Chips
         options={[

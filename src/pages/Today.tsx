@@ -83,7 +83,7 @@ export default function Today() {
       {waiting > 0 && (
         <a className="card tone-accent coach-link" href="#/coach">
           <strong>{waiting === 1 ? "The coach has a question" : `The coach has ${waiting} questions`}</strong>
-          <span className="small">Answer on the Coach tab →</span>
+          <span className="small">Answer in Coach →</span>
         </a>
       )}
 

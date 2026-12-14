@@ -94,7 +94,7 @@ setup link or the APP_TOKEN.
 
 **Hosting for someone else.** Whoever hosts a copy can read everything stored in it, and the app says so.
 
-**Claude app (phone + web):** open the app's Coach tab and tap *Add a coach*: it opens Claude's
+**Claude app (phone + web):** open More → Coach in the app and tap *Add a coach*: it opens Claude's
 add-connector dialog with the name and URL filled in (free and paid accounts; a free account allows one
 custom connector). Or by hand: on claude.ai, Customize → Connectors → *Add custom connector*, URL
 `https://climbing-app.<you>.workers.dev/mcp/<MCP_TOKEN>`. It then shows up in the iPhone app too. The Coach
@@ -142,7 +142,8 @@ straight away. Otherwise it:
 - may ask you questions, shown as one-tap cards on the Coach tab
 - sorts feedback you sent from the app into GitHub issues
 
-Everything coach-related lives on the **Coach** tab: questions, the latest note and review, coach
+Everything coach-related lives on the **Coach** page, under More (a switch at the bottom of that page moves it
+into the bottom bar): questions, the latest note and review, coach
 activity, and notes you send. You choose your climbing days with the weekly pop-up (on Today; it can be
 turned off on the Coach tab) or with **Plan my climbing days** on the Coach tab.
 
