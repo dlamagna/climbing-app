@@ -1,7 +1,7 @@
 import { type ComponentType, useEffect, useState } from "react";
 import { type ToastMessage, checkToken, flushOutbox, get, getToken, pendingCount, send, sendNow, setToken, toast } from "./api";
 import { SetupLink } from "./components/SetupLink";
-import { HostingNotice, Welcome } from "./components/onboarding";
+import { Welcome } from "./components/onboarding";
 import Benchmarks from "./pages/Benchmarks";
 import CheckinEdit from "./pages/CheckinEdit";
 import Coach from "./pages/Coach";
@@ -277,7 +277,6 @@ function TokenScreen({ failed, onDone }: { failed: { notice: string; retry: stri
         {error && <p className="error">{error}</p>}
         <button className="btn primary block" disabled={!value.trim() || busy} onClick={submit}>Continue</button>
       </div>
-      <HostingNotice />
     </div>
   );
 }

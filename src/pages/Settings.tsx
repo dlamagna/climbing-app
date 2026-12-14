@@ -3,7 +3,7 @@ import { fetchFile, savedToast, send, setToken, toast, useApi } from "../api";
 import { AddCoach } from "../components/addCoach";
 import { refreshCoachSwitch, saveCoachSwitch, useCoachEnabled } from "../coachSwitch";
 import { Card, Chips, Field, PageHeader } from "../components/ui";
-import { HomeScreenSteps, HostingNotice } from "../components/onboarding";
+import { ClaudeUses, HomeScreenSteps, HostingNotice } from "../components/onboarding";
 import { isStandalone } from "../setup";
 import { type CustomColors, NO_COLORS, applyColors, colorProblem, getColors, setColors } from "../colors";
 import { THEMES, type Theme, applyTheme, getTheme, setTheme } from "../theme";
@@ -74,9 +74,11 @@ function CoachSwitch({ on }: { on: boolean | undefined }) {
   return (
     <Card title="Claude coach">
       <p className="small">
-        Your own Claude account can read your log and write your plan and notes. Switched off, the app works without any of that. Saved for
-        all your devices.
+        Off by default. Turn it on to use your own Claude account as a coach: it reads your log and writes your plan and notes. The app
+        works without it. Saved for all your devices.
       </p>
+      <ClaudeUses />
+      {!on && <p className="small">After turning it on, follow the steps that appear below to connect your account.</p>}
       <Chips
         options={[
           { value: "off" as const, label: "Off" },

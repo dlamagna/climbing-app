@@ -1,5 +1,5 @@
-// What a new user sees (#150): the note about who can read the data, the home-screen steps (also under
-// Profile & settings) and the two welcome steps.
+// What a new user sees (#150): the home-screen steps (also under Profile & settings) and the two welcome
+// steps. HostingNotice, who can read the data, is shown under Profile & settings.
 import { useState } from "react";
 import { getToken, savedToast, send, toast } from "../api";
 import { WEEKDAYS, isStandalone, setupProfile } from "../setup";
@@ -11,6 +11,40 @@ export function HostingNotice() {
       Whoever hosts this app can read everything stored in it: sessions, check-ins, injuries and profile. If that isn't you, only log what
       you're happy for them to see.
     </p>
+  );
+}
+
+export function ClaudeUses() {
+  return (
+    <>
+      <p className="small">You can use Claude to:</p>
+      <ul className="small">
+        <li>Ask how to train today</li>
+        <li>Write and adjust your training plan</li>
+        <li>Spot patterns, like how sleep affects your sessions</li>
+      </ul>
+    </>
+  );
+}
+
+function ClaudeSetup() {
+  return (
+    <Card title="Set up Claude (optional)">
+      <p className="small">
+        Claude can be your climbing coach. It is <strong>turned off by default</strong>, and the app works without it.
+      </p>
+      <ClaudeUses />
+      <p className="small">To turn it on:</p>
+      <ol className="steps">
+        <li>
+          Go to <strong>More → Profile & settings</strong>.
+        </li>
+        <li>
+          Under <strong>Claude coach</strong>, tap <strong>On</strong>.
+        </li>
+        <li>Follow the steps that appear to connect your Claude account. A free account works.</li>
+      </ol>
+    </Card>
   );
 }
 
@@ -73,12 +107,12 @@ export function Welcome({ onDone }: { onDone: () => void }) {
         <h1>Welcome to Climb Log</h1>
         <p className="muted">{step === "home" ? "Keep it one tap away on your phone." : "A few things about you. All optional."}</p>
       </header>
-      <HostingNotice />
       {step === "home" ? (
         <>
           <Card title="Add it to your home screen">
             <HomeScreenSteps />
           </Card>
+          <ClaudeSetup />
           <button type="button" className="btn primary block" onClick={() => setStep("profile")}>
             Next
           </button>
@@ -94,6 +128,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
           <Field label="Timezone" hint="taken from this phone and kept up to date">
             <p>{timezone || "Unknown"}</p>
           </Field>
+          <ClaudeSetup />
           <button type="button" className="btn primary block" disabled={busy} onClick={save}>
             Save and start
           </button>
