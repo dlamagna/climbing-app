@@ -74,7 +74,10 @@ instance is named in the job log by its id and does not stop the others. The log
 npm run instance:deploy -- u2     # or --all
 ```
 
-Without the CI deploy, run `npm run build && npm run instance:deploy -- --all` after updating.
+This is not a dry run: it builds the code you have checked out, applies its migrations to the instance and
+deploys it. Run it only on an up-to-date `main` with no local changes.
+
+Without the CI deploy, run `npm run instance:deploy -- --all` after updating.
 
 The instance step runs only after your own migration and deploy succeeded.
 

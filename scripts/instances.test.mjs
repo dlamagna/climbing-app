@@ -1,5 +1,5 @@
 // #145: extra instances. wrangler and npm are replaced by a fake runner; nothing here reaches Cloudflare.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -126,6 +126,7 @@ describe("#145 new", () => {
     expect(out()).toContain(`${url("u2")}/#setup=fake-token-1`);
     expect(out()).toContain(`${url("u2")}/mcp/fake-token-2`);
     expect(read("u2.tokens")).toBe(`APP_TOKEN=fake-token-1\nMCP_TOKEN=fake-token-2\nURL=${url("u2")}\n`);
+    expect(existsSync(join(root, ".instances/u2.tokens.tmp"))).toBe(false);
     expect(statSync(join(root, ".instances/u2.tokens")).mode & 0o777).toBe(0o600);
     expect(JSON.parse(read("u2.wrangler.json")).d1_databases[0].database_id).toBe("id-climbing-u2");
     // The owner's config is left alone.
@@ -180,6 +181,22 @@ describe("#145 new", () => {
   });
 });
 
+describe("#145 deploy outside CI", () => {
+  it("#145 builds before it migrates or deploys", async () => {
+    addDatabase("u2");
+    expect(await cli(["deploy", "u2"])).toBe(0);
+    expect(changing()).toEqual(["run", "d1 migrations apply", "deploy"]);
+    expect(calls.find((c) => c.command === "npm").args).toEqual(["run", "build"]);
+  });
+
+  it("#145 changes nothing when the build fails", async () => {
+    addDatabase("u2");
+    failOn = (args) => args[1] === "build";
+    expect(await cli(["deploy", "--all"])).toBe(1);
+    expect(changing()).toEqual(["run"]);
+  });
+});
+
 describe("#145 deploy in CI", () => {
   const env = { CI: "true", DEPLOYED_COMMIT_EPOCH: "1700000000" };
 
@@ -222,6 +239,7 @@ describe("#145 deploy in CI", () => {
   it("#145 prints nothing from a failed or unreadable database list", async () => {
     failOn = (args) => args[1] === "list";
     expect(await cli(["deploy", "--all"], { env })).toBe(1);
+    expect(out()).toContain("::error::Listing D1 databases failed");
     expect(out()).not.toMatch(/workers\.dev|owner@/);
     failOn = () => false;
     databases = { toString: () => "" };
@@ -229,6 +247,33 @@ describe("#145 deploy in CI", () => {
     lines = [];
     expect(await cli(["deploy", "--all"], { env })).toBe(1);
     expect(out()).not.toContain("owner@");
+  });
+});
+
+describe("#145 CI step", () => {
+  const workflow = readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8");
+  const step = workflow.split("- name: Migrate and deploy instances\n")[1].split(/\n\n/)[0];
+  const script = step.split("run: |\n")[1];
+  const command = "npm run instance:deploy -- --all";
+
+  // Runs the step's shell as GitHub does (bash -e), with the deploy command swapped for a stand-in.
+  const runStep = (status) => {
+    expect(script).toContain(command);
+    const fake = `fake() { echo "see https://name.example-sub.workers.dev" >&2; return ${status}; }\n`;
+    const body = fake + script.replace(command, "fake");
+    expect(body).not.toContain("npm");
+    return spawnSync("bash", ["-e", "-c", body], { encoding: "utf8" });
+  };
+
+  it("#145 masks Worker addresses, on stderr too", () => {
+    const result = runStep(0);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("see https://[address hidden]\n");
+    expect(result.stderr).toBe("");
+  });
+
+  it("#145 fails when an instance fails, although the output is piped", () => {
+    expect(runStep(1).status).toBe(1);
   });
 });
 

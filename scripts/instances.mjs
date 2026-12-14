@@ -2,7 +2,7 @@
 // docs/instances.md.
 //
 //   new <id> [--resume]        create the database, deploy the Worker, upload new tokens, print the setup link
-//   deploy <id> | --all        migrate and deploy existing instances (CI runs --all)
+//   deploy <id> | --all        migrate and deploy existing instances (CI runs --all; elsewhere it builds first)
 //   export <id>                download the database as SQL
 //   remove <id> [--confirm id] export, then delete the Worker and the database
 //
@@ -14,7 +14,7 @@
 
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
@@ -200,7 +200,11 @@ function newInstance(ctx, deps, id, resume) {
     }
 
     const url = output.match(new RegExp(`https://${instanceNames(ctx.base, id).worker}\\.[a-z0-9-]+\\.workers\\.dev`, "i"))?.[0];
-    if (url) writeFileSync(tokenFile, tokensText({ ...tokens, URL: url }));
+    // Replaced by rename, never rewritten in place: the tokens cannot be read back from Cloudflare.
+    if (url) {
+      writeFileSync(`${tokenFile}.tmp`, tokensText({ ...tokens, URL: url }), { mode: 0o600, flush: true });
+      renameSync(`${tokenFile}.tmp`, tokenFile);
+    }
     const host = url ?? `https://${instanceNames(ctx.base, id).worker}.<your-subdomain>.workers.dev`;
     deps.log(`${id} is deployed. These links contain its tokens: send them privately, never paste them anywhere public.`);
     deps.log(`Setup link:       ${host}/#setup=${tokens.APP_TOKEN}`);
@@ -221,6 +225,8 @@ function deploy(ctx, deps, target) {
     deps.log("No instances; nothing to do.");
     return 0;
   }
+  // CI has built already. Anywhere else dist/ may be missing or left over from other code.
+  if (!ctx.inCI) ctx.exec("build", "npm", ["run", "build"]);
   const failed = [];
   for (const id of ids) {
     try {
@@ -235,7 +241,7 @@ function deploy(ctx, deps, target) {
       deps.error(`${ctx.inCI ? "::error::" : ""}Instance ${id}: ${reason}`);
     }
   }
-  if (failed.length) deps.error(`Failed: ${failed.join(", ")}. To see why, run: npm run instance:deploy -- <id>`);
+  if (failed.length) deps.error(`Failed: ${failed.join(", ")}. To see why, deploy from an up-to-date main: npm run instance:deploy -- <id>`);
   return failed.length ? 1 : 0;
 }
 
@@ -290,7 +296,8 @@ export async function main(argv, deps) {
     return 0;
   } catch (e) {
     if (!(e instanceof Failure) && (deps.env.CI || deps.env.GITHUB_ACTIONS)) deps.error("::error::Unexpected error in scripts/instances.mjs");
-    else deps.error(e instanceof Failure ? e.message : String(e?.stack ?? e));
+    else if (e instanceof Failure) deps.error(`${deps.env.CI || deps.env.GITHUB_ACTIONS ? "::error::" : ""}${e.message}`);
+    else deps.error(String(e?.stack ?? e));
     return 1;
   }
 }
