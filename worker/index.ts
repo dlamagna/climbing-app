@@ -26,6 +26,7 @@ import { addClimberNote, addFeedback, answerQuestion, coachActivity, deleteFeedb
 import { connectorUrl, connectorUsed } from "./connector";
 import { BadRequest, NotFound } from "./errors";
 import { withIssueStatus } from "./github";
+import { isOwnerInstance } from "./instance";
 import { isRoutineName, routinesAvailable } from "./routines";
 import { autoStartStatus, startAfterWrite, startFromApp } from "./autoStart";
 import { buildExport, exportFilename, quoteIdent, toCsv, userTables } from "./export";
@@ -457,7 +458,7 @@ api.get("/coach/runs", async (c) =>
 // Connecting a Claude account (#148). The status is safe to cache on the phone; the URL contains MCP_TOKEN, so it
 // has its own request that the app never stores.
 api.get("/coach/connector", async (c) =>
-  c.json({ used: await connectorUsed(c.env.DB), automatic: routinesAvailable(c.env).review }),
+  c.json({ used: await connectorUsed(c.env.DB), automatic: routinesAvailable(c.env).review, triage: isOwnerInstance(c.env) }),
 );
 api.get("/coach/connector/url", (c) => {
   c.header("Cache-Control", "no-store");

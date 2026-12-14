@@ -18,8 +18,8 @@ describe("#148 add-connector link", () => {
 
 describe("#148 Coach tab before a connector is used", () => {
   it("#148 shows only the setup steps until a connector is used", () => {
-    expect(coachNeedsSetup({ used: false, automatic: false })).toBe(true);
-    expect(coachNeedsSetup({ used: true, automatic: false })).toBe(false);
+    expect(coachNeedsSetup({ used: false, automatic: false, triage: true })).toBe(true);
+    expect(coachNeedsSetup({ used: true, automatic: false, triage: true })).toBe(false);
     expect(coachNeedsSetup(null)).toBe(false); // no answer: don't hide existing data
   });
 });

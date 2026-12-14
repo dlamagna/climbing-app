@@ -1,4 +1,7 @@
+import { useApi } from "../api";
 import { PageHeader } from "../components/ui";
+import type { ConnectorStatus } from "../connector";
+import { feedbackCopy } from "../feedbackCopy";
 import { coachInMore } from "../prefs";
 import { hardRefreshBrowser } from "../hardRefresh";
 
@@ -10,10 +13,11 @@ const LINKS = [
   { href: "#/benchmarks", title: "Benchmarks", sub: "Test results and bodyweight over time" },
   { href: "#/grades", title: "Grade table", sub: "Font and V for boulders, French and YDS for routes" },
   { href: "#/settings", title: "Profile & settings", sub: "Goal, trip, availability, connecting Claude, export" },
-  { href: "#/feedback", title: "App feedback", sub: "Bugs and ideas - the coach turns them into GitHub issues" },
+  { href: "#/feedback", title: "App feedback", sub: "" }, // depends on the instance, see below
 ];
 
 export default function More() {
+  const feedbackSub = feedbackCopy(useApi<ConnectorStatus>("/coach/connector").data?.triage).menu;
   return (
     <div className="page">
       <PageHeader title="More" />
@@ -21,7 +25,7 @@ export default function More() {
         {(coachInMore() ? [COACH_LINK, ...LINKS] : LINKS).map((l) => (
           <a key={l.href} href={l.href}>
             <strong>{l.title}</strong>
-            <span className="muted small">{l.sub}</span>
+            <span className="muted small">{l.href === "#/feedback" ? feedbackSub : l.sub}</span>
           </a>
         ))}
         <button type="button" className="menu-btn" onClick={() => void hardRefreshBrowser()}>

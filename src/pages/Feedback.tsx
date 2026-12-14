@@ -1,19 +1,15 @@
-// App feedback (#52): bugs and ideas about the app. The daily coach review reads new feedback and decides
-// whether to file it as a GitHub issue (written without personal details, since the repo is public).
+// App feedback (#52): bugs and ideas about the app. On the owner's deployment the daily coach review reads new
+// feedback and decides whether to file it as a GitHub issue (written without personal details, since the repo
+// is public). Added instances only keep it; feedbackCopy words the page for each (#148).
 import { useState } from "react";
 import { usePageState } from "../usePageState";
 import { isQueued, savedToast, send, useApi } from "../api";
 import { Card, Chips, Field, OverflowMenu, PageHeader } from "../components/ui";
 import { dayLabel, localDateOf, localToday } from "../dates";
+import type { ConnectorStatus } from "../connector";
+import { feedbackCopy } from "../feedbackCopy";
 import { NO_FILTER, filterFeedback, highlightPieces, paginate } from "../feedbackFilter";
 import type { AppFeedback, FeedbackPriority } from "../types";
-
-// What each priority means (#68). The coach review files the issue with the one picked; none picked = it decides.
-const PRIORITIES: { value: FeedbackPriority; label: string; hint: string }[] = [
-  { value: "P0", label: "P0", hint: "Blocks daily use. Filed as urgent in the next review." },
-  { value: "P1", label: "P1", hint: "Worth doing soon. Picked up by the issue worker after your next session." },
-  { value: "P2", label: "P2", hint: "Nice to have. Goes to the backlog." },
-];
 
 // The linked issue's progress (#70): "live" means the fix is in the running app.
 const ISSUE_STATUS: Record<NonNullable<AppFeedback["issue_status"]>, { label: string; cls: string }> = {
@@ -24,18 +20,21 @@ const ISSUE_STATUS: Record<NonNullable<AppFeedback["issue_status"]>, { label: st
   closed: { label: "closed", cls: "skipped" },
 };
 
-const STATUS: Record<AppFeedback["status"], string> = {
-  new: "waiting for review",
+const statusLabels = (waiting: string): Record<AppFeedback["status"], string> => ({
+  new: waiting,
   filed: "filed",
   duplicate: "already planned",
   declined: "not filed",
-};
-
-const STATUS_FILTERS = (Object.keys(STATUS) as AppFeedback["status"][]).map((value) => ({ value, label: STATUS[value] }));
+});
 
 export default function Feedback() {
   const today = localToday();
   const { data, error, reload } = useApi<AppFeedback[]>("/feedback");
+  const triage = useApi<ConnectorStatus>("/coach/connector").data?.triage;
+  const copy = feedbackCopy(triage);
+  const PRIORITIES = copy.priorities;
+  const STATUS = statusLabels(copy.waiting);
+  const STATUS_FILTERS = (Object.keys(STATUS) as AppFeedback["status"][]).map((value) => ({ value, label: STATUS[value] }));
   const [text, setText] = useState("");
   const [priority, setPriority] = useState<FeedbackPriority | null>(null);
   const [busy, setBusy] = useState(false);
@@ -78,7 +77,7 @@ export default function Feedback() {
     setBusy(true);
     try {
       const result = await send("POST", "/feedback", { text: text.trim(), priority });
-      savedToast(result, "Thanks - the coach will look at it in the next daily review");
+      savedToast(result, copy.sent);
       setText("");
       setPriority(null);
       if (!isQueued(result)) reload();
@@ -99,12 +98,9 @@ export default function Feedback() {
           </Field>
           <Field label="Priority" hint="optional">
             <Chips clearable options={PRIORITIES} value={priority} onChange={setPriority} />
-            <p className="muted small">{priority ? PRIORITIES.find((p) => p.value === priority)!.hint : "Not picked: the coach decides."}</p>
+            <p className="muted small">{priority ? PRIORITIES.find((p) => p.value === priority)!.hint : copy.noPriority}</p>
           </Field>
-          <p className="muted small">
-            The daily review decides whether it becomes an issue on the app's public GitHub repo. Issues are written in general terms; nothing
-            personal is copied there.
-          </p>
+          <p className="muted small">{copy.note}</p>
           <button className="btn primary block" disabled={busy || !text.trim()} onClick={submit}>
             Send
           </button>

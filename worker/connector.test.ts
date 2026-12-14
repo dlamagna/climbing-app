@@ -53,7 +53,7 @@ beforeEach(() => {
 const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} } as unknown as ExecutionContext;
 const get = async (path: string, token: string | null = APP) =>
   app.fetch(new Request(ORIGIN + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} }), env as never, ctx);
-const status = async () => (await get("/api/coach/connector")).json() as Promise<{ used: boolean; automatic: boolean }>;
+const status = async () => (await get("/api/coach/connector")).json() as Promise<{ used: boolean; automatic: boolean; triage: boolean }>;
 
 async function rpc(method: string, params: unknown = {}) {
   const res = await app.fetch(
@@ -110,7 +110,7 @@ describe("#148 connector URL", () => {
 
 describe("#148 connector used", () => {
   it("#148 is false on a new copy, also after the connector is only added and listed", async () => {
-    expect(await status()).toEqual({ used: false, automatic: false });
+    expect(await status()).toEqual({ used: false, automatic: false, triage: true });
     await rpc("initialize");
     await rpc("tools/list");
     await call("no_such_tool");
@@ -164,6 +164,12 @@ describe("#148 triage tools and prompts", () => {
     expect(r.changes.new_feedback).toHaveLength(1);
     expect(r.instructions).toContain("report_issue");
     expect(r.instructions).toContain("\n\n8. Finish with record_coach_run");
+  });
+
+  it("#148 the app is told whether this copy triages feedback", async () => {
+    expect((await status()).triage).toBe(true);
+    env.INSTANCE_ID = "u2";
+    expect((await status()).triage).toBe(false);
   });
 
   it("#148 an added instance neither lists nor runs them, even with a GitHub token", async () => {

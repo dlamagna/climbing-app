@@ -11,6 +11,7 @@ export function claudeConnectorLink(url: string, name = CONNECTOR_NAME): string 
 export interface ConnectorStatus {
   used: boolean;
   automatic: boolean; // logging a session starts the review by itself
+  triage: boolean; // feedback is triaged into GitHub issues (owner's deployment only)
 }
 
 // The Coach tab is only the setup steps until a connector has been used. Without an answer (offline on first

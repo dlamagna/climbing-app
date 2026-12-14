@@ -3,8 +3,8 @@
 // contains MCP_TOKEN, so it is fetched with sendNow, which keeps no offline copy.
 import { useEffect, useState } from "react";
 import { REVIEW_PROMPT_TEXT } from "../../worker/coachTopics";
-import { sendNow, toast } from "../api";
-import { CONNECTOR_NAME, claudeConnectorLink } from "../connector";
+import { sendNow, toast, useApi } from "../api";
+import { CONNECTOR_NAME, type ConnectorStatus, claudeConnectorLink } from "../connector";
 import { Card } from "./ui";
 
 async function copy(text: string, what: string): Promise<boolean> {
@@ -63,12 +63,23 @@ function ConnectorButtons() {
         Copy the connector URL
       </button>
       {show && <code className="block-code">{url}</code>}
-      <p className="muted small">The URL is a password to your training data. Only paste it into your own Claude account.</p>
+      <p className="muted small">The URL is a password to your training data. Only paste it into your own Claude account. Adding it also leaves it in this browser's history.</p>
     </div>
   );
 }
 
+// Once a connector has been used (Settings; the Coach tab then shows the full tab), only the buttons stay.
 export function AddCoach() {
+  const { data, error } = useApi<ConnectorStatus>("/coach/connector");
+  if (!data && !error) return null;
+  if (data?.used) {
+    return (
+      <Card title="Coach">
+        <p className="small">Connected: Claude has used this copy's connector.</p>
+        <ConnectorButtons />
+      </Card>
+    );
+  }
   return (
     <>
       <Card title="Add a coach">
