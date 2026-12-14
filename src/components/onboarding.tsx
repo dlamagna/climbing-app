@@ -1,5 +1,5 @@
-// What a new user sees (#150): the note about who can read the data, the home-screen steps (also under
-// Profile & settings) and the two welcome steps.
+// What a new user sees (#150): the home-screen steps (also under Profile & settings) and the two welcome
+// steps. HostingNotice, who can read the data, is shown under Profile & settings.
 import { useState } from "react";
 import { getToken, savedToast, send, toast } from "../api";
 import { WEEKDAYS, isStandalone, setupProfile } from "../setup";
@@ -107,7 +107,6 @@ export function Welcome({ onDone }: { onDone: () => void }) {
         <h1>Welcome to Climb Log</h1>
         <p className="muted">{step === "home" ? "Keep it one tap away on your phone." : "A few things about you. All optional."}</p>
       </header>
-      <HostingNotice />
       {step === "home" ? (
         <>
           <Card title="Add it to your home screen">

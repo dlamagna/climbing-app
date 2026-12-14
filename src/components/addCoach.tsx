@@ -86,10 +86,10 @@ export function AddCoach() {
         <p className="small">Your coach is your own Claude account, free or paid. It reads your log and writes your plan and notes.</p>
         <ol className="steps">
           <li>
-            Sign in at claude.ai in this phone's browser, then tap <strong>Add a coach</strong>.
+            Tap <strong>Add a coach</strong>. Claude opens in your browser; sign in if it asks.
           </li>
           <li>
-            Claude opens with the name and URL filled in. Check them and tap <strong>Add</strong>. Leave any advanced settings empty.
+            Check the name and URL, which are filled in for you, and tap <strong>Add</strong>. Leave any advanced settings empty.
           </li>
           <li>Start a new chat, check that {CONNECTOR_NAME} is switched on under connectors, and send the first review prompt below.</li>
           <li>Come back here. The Coach page fills in once Claude has used the connector.</li>
