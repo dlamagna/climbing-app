@@ -133,16 +133,19 @@ jobs:
         run: echo "epoch=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
 
       # Uses the wrangler from package-lock.json. Commands run in order and stop at the first
-      # failure, so a failed migration means no deploy.
+      # failure (pipefail), so a failed migration means no deploy. These logs are public and
+      # wrangler prints where the Worker is served, so every workers.dev address is masked.
       - name: Migrate D1, then deploy
         if: steps.tip.outputs.current == 'true'
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: |
-            d1 migrations apply DB --remote
-            deploy --var DEPLOYED_COMMIT_EPOCH:${{ steps.commit.outputs.epoch }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          COMMIT_EPOCH: ${{ steps.commit.outputs.epoch }}
+        run: |
+          set -o pipefail
+          mask() { sed -E 's#[A-Za-z0-9._-]+\.workers\.dev#[address hidden]#g'; }
+          npx wrangler d1 migrations apply DB --remote 2>&1 | mask
+          npx wrangler deploy --var "DEPLOYED_COMMIT_EPOCH:$COMMIT_EPOCH" 2>&1 | mask
 
       # Extra copies for other people (docs/instances.md): every D1 database named climbing-u<number> in
       # the account. With none, this does nothing. A failure names the instance by id. CI logs are public
