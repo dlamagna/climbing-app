@@ -63,19 +63,19 @@ export function dismissReview(startId: number) {
 
 const COACH_IN_MORE_KEY = "climb.coachInMore";
 
-// Show Coach under More instead of in the bottom tab bar (#99). Off unless switched on.
+// Coach lives under More (#99) unless switched back into the bottom tab bar.
 export function coachInMore(): boolean {
   try {
-    return localStorage.getItem(COACH_IN_MORE_KEY) === "on";
+    return localStorage.getItem(COACH_IN_MORE_KEY) !== "off";
   } catch {
-    return false;
+    return true;
   }
 }
 
 export function setCoachInMore(on: boolean) {
   try {
-    if (on) localStorage.setItem(COACH_IN_MORE_KEY, "on");
-    else localStorage.removeItem(COACH_IN_MORE_KEY);
+    if (on) localStorage.removeItem(COACH_IN_MORE_KEY);
+    else localStorage.setItem(COACH_IN_MORE_KEY, "off");
   } catch {
     // stays at the default
   }

@@ -92,7 +92,7 @@ export function AddCoach() {
             Claude opens with the name and URL filled in. Check them and tap <strong>Add</strong>. Leave any advanced settings empty.
           </li>
           <li>Start a new chat, check that {CONNECTOR_NAME} is switched on under connectors, and send the first review prompt below.</li>
-          <li>Come back here. The Coach tab fills in once Claude has used the connector.</li>
+          <li>Come back here. The Coach page fills in once Claude has used the connector.</li>
         </ol>
         <ConnectorButtons />
         <p className="small">

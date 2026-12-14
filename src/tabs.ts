@@ -1,4 +1,4 @@
-// Bottom tab bar layout. Coach can live under More to free a slot (#99).
+// Bottom tab bar layout. Coach lives under More unless moved into the bar (#99, see coachInMore).
 
 export interface Tab {
   route: string;

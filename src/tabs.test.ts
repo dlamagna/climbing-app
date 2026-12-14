@@ -4,7 +4,7 @@ import { activeTabFor, tabsFor } from "./tabs";
 const names = (inMore: boolean) => tabsFor(inMore).map((t) => t.route);
 
 describe("tabsFor", () => {
-  it("keeps Coach in the bar by default, before History", () => {
+  it("puts Coach before History when it is in the bar", () => {
     expect(names(false)).toEqual(["today", "log", "timer", "coach", "history", "more"]);
   });
 
