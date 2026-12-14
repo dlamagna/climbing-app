@@ -42,8 +42,9 @@ logging.
    random tokens and prints a **setup link** and a **Claude connector URL**. Both contain a token.
 
 3. Send the two links to the person privately.
-   - On the phone: open the setup link in Safari, then Share → *Add to Home Screen*. If the app still asks
-     for a token, paste the part after `#setup=`.
+   - On an iPhone: open the setup link in Safari, then Share → *Add to Home Screen*.
+   - On Android: open the setup link in Chrome, then browser menu → *Add to Home screen* or *Install app*.
+   - If the installed app still asks for a token, paste the part after `#setup=`.
    - Only if they want a coach: in the app, switch **Claude coach** on (More → Profile & settings). It is off
      on a new copy, and the connector refuses every request while it is off. Then, in Claude: Settings →
      Connectors → *Add custom connector*, with the connector URL.

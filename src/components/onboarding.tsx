@@ -30,7 +30,7 @@ export function HomeScreenSteps() {
     <>
       <ol className="steps">
         <li>
-          Copy your sign-in code. The home screen app may not know you're signed in here.
+          Copy your sign-in code. The home screen app may not know you're signed in here (on Android with Chrome it usually does).
           <button type="button" className="btn block" onClick={copy}>
             Copy sign-in code
           </button>

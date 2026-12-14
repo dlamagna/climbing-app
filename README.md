@@ -92,6 +92,9 @@ days and timezone), both skippable.
 sign in, paste the sign-in code (the welcome steps and More → Profile & settings have a button to copy it), the
 setup link or the APP_TOKEN.
 
+**On Android:** open the URL in Chrome → browser menu → *Add to Home screen* or *Install app*. The installed app
+usually stays signed in; if it asks, paste the same code, link or token.
+
 **Hosting for someone else.** Whoever hosts a copy can read everything stored in it, and the app says so.
 
 **Claude coach: off until you switch it on.** A new copy has no Claude features. To use them, switch **Claude
