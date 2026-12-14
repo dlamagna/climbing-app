@@ -160,6 +160,18 @@ uses `GITHUB_TOKEN`; without it the worker always starts after the review. Each 
 own routine. Runs started this way count against your Claude subscription like
 scheduled ones, and each routine can be started up to 30 times an hour.
 
+## Adding another person
+
+To give someone else their own copy in your Cloudflare account, with a separate Worker, database and tokens:
+
+```sh
+npm run instance:new -- u2
+```
+
+CI then updates it on every merge, along with your own. Follow the runbook, which starts with keeping their
+details out of this public repo, and covers export, removal and the free-tier limits that all copies share:
+**[docs/instances.md](docs/instances.md)**.
+
 ## Your data stays private
 
 The code is public; the data isn't. Everything you log lives in your own D1 database in your own
