@@ -58,14 +58,18 @@ export default function History() {
           />
         </div>
         {chart === "load" ? (
-          <LoadChart weeks={data.load.weeks} baseline={baselineNote(data.load)} />
+          <LoadChart weeks={data.load.weeks} baseline={data.load.history_days ? baselineNote(data.load) : null} />
         ) : (
           <TypeWeekChart weekStarts={data.load.weeks.map((w) => w.week_start)} sessions={data.sessions} />
         )}
       </Card>
       <TrainingMix sessions={data.sessions} from={from} today={today} onChanged={reload} />
 
-      {dates.length === 0 && <p className="muted">Nothing logged yet.</p>}
+      {dates.length === 0 && (
+        <p className="muted">
+          Nothing logged in the last 8 weeks. <a className="link" href="#/log">Log a session</a> and it shows up here.
+        </p>
+      )}
       {dates.map((date) => {
         const c = data.checkins.find((x) => x.date === date);
         const sessions = data.sessions.filter((s) => s.date === date);

@@ -571,6 +571,20 @@ button {
   cursor: pointer;
 }
 
+/* Numbered instructions (welcome steps, add to home screen). */
+.steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.steps .btn,
+.steps input {
+  margin-top: 8px;
+  width: 100%;
+}
+
 .block-code {
   display: block;
   padding: 10px;

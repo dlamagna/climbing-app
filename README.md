@@ -82,8 +82,17 @@ in Cloudflare.
 
 ### Then, either way
 
-**On the iPhone:** open the URL in Safari → Share → *Add to Home Screen*. Open it from the home screen
-and paste the APP_TOKEN once.
+**Sign in.** The setup link `https://climbing-app.<you>.workers.dev/#setup=<APP_TOKEN>` signs the app in: the
+app reads the token and removes it from the address at once. The part after `#` is not sent to the server, but
+the link is as secret as the token, so only share it privately. It can stay in the browser's history, so open it
+only on your own phone. A new, empty copy then shows two short welcome steps (home screen, then goal, climbing
+days and timezone), both skippable.
+
+**On the iPhone:** open the URL in Safari → Share → *Add to Home Screen*. If the home screen app asks you to
+sign in, paste the sign-in code (the welcome steps and More → Profile & settings have a button to copy it), the
+setup link or the APP_TOKEN.
+
+**Hosting for someone else.** Whoever hosts a copy can read everything stored in it, and the app says so.
 
 **Claude app (phone + web):** open the app's Coach tab and tap *Add a coach*: it opens Claude's
 add-connector dialog with the name and URL filled in (free and paid accounts; a free account allows one
@@ -163,6 +172,18 @@ their own. With them, the routines don't need a schedule: remove it, or they run
 uses `GITHUB_TOKEN`; without it the worker always starts after the review. Each token can only start its
 own routine. Runs started this way count against your Claude subscription like
 scheduled ones, and each routine can be started up to 30 times an hour.
+
+## Adding another person
+
+To give someone else their own copy in your Cloudflare account, with a separate Worker, database and tokens:
+
+```sh
+npm run instance:new -- u2
+```
+
+CI then updates it on every merge, along with your own. Follow the runbook, which starts with keeping their
+details out of this public repo, and covers export, removal and the free-tier limits that all copies share:
+**[docs/instances.md](docs/instances.md)**.
 
 ## Your data stays private
 

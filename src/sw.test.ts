@@ -160,6 +160,13 @@ describe("fetch", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("#150 doesn't record a setup link's token from the fragment", async () => {
+    fetchImpl = async () => page("fresh");
+    await (await fetchEvent(request("/#setup=made-up-token", true)))!.text();
+    await vi.waitFor(async () => expect(await caches.get("climb-v2")!.store.get(`${ORIGIN}/`)!.clone().text()).toBe("fresh"));
+    expect([...caches.get("climb-v2")!.store.keys()].join()).not.toContain("made-up-token");
+  });
+
   it("leaves API calls to the app", () => {
     expect(fetchEvent(request("/api/overview"))).toBeUndefined();
   });

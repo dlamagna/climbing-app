@@ -57,6 +57,7 @@ import { PLAN_STATUSES, isPlanStatus } from "./plan";
 import { deleteTimerSession, insertTimerLog, markSessionWarmup, setTimerSessionRpe, setTimerWarmup } from "./timerLog";
 import { isRpe } from "./timerSession";
 import { tokenMatches } from "./auth";
+import { isFresh } from "./setup";
 
 type C = Context<{ Bindings: Env }>;
 
@@ -510,6 +511,9 @@ api.delete("/benchmarks/:id", async (c) => {
   await c.env.DB.prepare("DELETE FROM benchmarks WHERE id = ?").bind(Number(c.req.param("id"))).run();
   return c.json({ ok: true });
 });
+
+// The app's welcome steps show only while this is true (worker/setup.ts).
+api.get("/setup", async (c) => c.json({ fresh: await isFresh(c.env.DB) }));
 
 api.get("/profile", async (c) => c.json(await getProfile(c.env.DB)));
 

@@ -34,9 +34,11 @@ export class HttpError extends Error {
   }
 }
 
-async function throwIfFailed(res: Response) {
+// signOut is off when the request used a token other than the stored one (one being checked), whose rejection
+// says nothing about the stored sign-in.
+async function throwIfFailed(res: Response, signOut = true) {
   if (res.status === 401) {
-    window.dispatchEvent(new Event("climb:auth"));
+    if (signOut) window.dispatchEvent(new Event("climb:auth"));
     throw new AuthError("Wrong or missing app token");
   }
   if (!res.ok) {
@@ -80,7 +82,7 @@ async function request<T>(
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: abort.signal,
     });
-    await throwIfFailed(res);
+    await throwIfFailed(res, token === getToken());
     return (await res.json()) as T;
   } catch (e) {
     if (abort.signal.aborted) throw new TimeoutError("Request timed out");
@@ -99,7 +101,12 @@ export async function fetchFile(path: string): Promise<File> {
   return new File([blob], name, { type: blob.type || "application/octet-stream" });
 }
 
-export const checkToken = (token: string) => request("GET", "/profile", undefined, token);
+// fetch throws the same TypeError for a character that can't go in a header as for no network, so a token with one
+// (a line break, or anything outside Latin-1) is refused here instead of being reported as offline.
+export async function checkToken(token: string) {
+  if (/[\0\r\n]|[^\0-\xff]/.test(token)) throw new AuthError("That token didn't work.");
+  return request("GET", "/profile", undefined, token);
+}
 
 // A write that must not be queued and replayed later when offline (starting a coach run): it either
 // happens now or fails with the network error.
