@@ -85,8 +85,12 @@ in Cloudflare.
 **On the iPhone:** open the URL in Safari → Share → *Add to Home Screen*. Open it from the home screen
 and paste the APP_TOKEN once.
 
-**Claude app (phone + web):** on claude.ai, Settings → Connectors → *Add custom connector*, URL
-`https://climbing-app.<you>.workers.dev/mcp/<MCP_TOKEN>`. It then shows up in the iPhone app too.
+**Claude app (phone + web):** open the app's Coach tab and tap *Add a coach*: it opens Claude's
+add-connector dialog with the name and URL filled in (free and paid accounts; a free account allows one
+custom connector). Or by hand: on claude.ai, Customize → Connectors → *Add custom connector*, URL
+`https://climbing-app.<you>.workers.dev/mcp/<MCP_TOKEN>`. It then shows up in the iPhone app too. The Coach
+tab shows only these steps until Claude has used the connector once. Instances with `INSTANCE_ID` set offer
+no issue or feedback triage tools.
 
 **Claude Code:**
 

@@ -159,7 +159,7 @@ export function CoachActivity() {
               <p className="small">
                 <span className="muted">Next run:</span> {nextRunLabel(data.next_run_expected, new Date(), today)}
               </p>
-              <p className="muted small">The daily review runs about every {data.interval_hours} hours.</p>
+              <p className="muted small">A scheduled daily review runs about every {data.interval_hours} hours. Without one, run it from a Claude chat.</p>
             </>
           )}
           {data.auto && <Running auto={data.auto} />}

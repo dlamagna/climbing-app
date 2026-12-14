@@ -29,7 +29,8 @@ export const TABLE_DOCS: Record<string, string> = {
   plan: "planned sessions, usually written by Claude via MCP set_plan",
   coach_notes: "recommendations Claude writes back; shown on the app's Coach tab",
   coach_runs: "one row per daily coach review run (MCP record_coach_run); the next run reviews data written after seen_through",
-  app_feedback: "feedback about the app typed in the app; the daily coach review triages it into GitHub issues (MCP resolve_feedback)",
+  app_feedback: "feedback about the app typed in the app; status and reply say what was done with it",
+  connector_use: "one row once a Claude connector has made its first tool call; the app's Coach tab shows setup steps until then",
   climber_notes: "free-text notes the climber sends the coach from the app's Coach tab; the daily review gets the ones written since its last run",
   routine_starts: "starts of the coach review and issue worker routines: automatic ones when a session is logged, and Run now from the app's Coach tab",
   coach_questions: "questions Claude asks the climber (MCP ask_question); shown on the app's Coach tab until answered, skipped, expired or closed",
@@ -160,6 +161,10 @@ export const COLUMN_DOCS: Record<string, Record<string, string>> = {
     error: "why a start failed or was skipped; NULL otherwise",
     session_url: "the Claude Code session that was started, when Claude returned one",
     created_at: CREATED_AT,
+  },
+  connector_use: {
+    id: "always 1",
+    first_used_at: "first tool call through the connector (UTC timestamp)",
   },
   app_feedback: {
     id: "row id",

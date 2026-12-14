@@ -10,6 +10,7 @@ import {
 } from "./benchmarks";
 import { CHECKIN_COLUMNS, checkinUpsertSql } from "./checkins";
 import { climbingDaysContext, currentClimbingDays, ensureWeeklyQuestion, lastRun, lastUpdate, openQuestions, pendingQuestions } from "./coach";
+import { connectorUsed } from "./connector";
 import { FINGER_TYPES, addDays, computeLoadStats, loadWindow, mondayOf, type LoadRow } from "./load";
 import { CLIMB_DAYS_AHEAD } from "./coachTopics";
 import { type GradedSession, gradeProgress, parseGrade } from "./grades";
@@ -32,6 +33,7 @@ export interface Env {
   GITHUB_REPO?: string; // "owner/repo"
   GITHUB_ROADMAP_ISSUE?: string; // optional: number of the roadmap issue new issues are listed in
   DEPLOYED_COMMIT_EPOCH?: string; // set by CI on deploy: the deployed commit's time in unix seconds (#70)
+  INSTANCE_ID?: string; // set on added instances only (#145)
   // Optional secrets: the API triggers of the coach review and issue worker routines, so the app can start
   // them (worker/routines.ts). Each URL is the one shown with its token at claude.ai/code/routines.
   COACH_REVIEW_FIRE_URL?: string;
@@ -329,7 +331,8 @@ function weekSummaryOf(
 }
 
 export async function todayView(db: D1Database, today: string) {
-  await ensureWeeklyQuestion(db, today); // the weekly "which days" question (#54), before reading questions
+  // The weekly "which days" question (#54), before reading questions. Not before a coach is connected (#148).
+  if (await connectorUsed(db)) await ensureWeeklyQuestion(db, today);
   const [checkin, lastCheckin, plan, coachNotes, sessions, injuries, load, week, questions, coachUpdate, climbingDays] = await Promise.all([
     db.prepare("SELECT * FROM checkins WHERE date = ?").bind(today).first(),
     db.prepare("SELECT * FROM checkins WHERE date < ? ORDER BY date DESC LIMIT 1").bind(today).first(),

@@ -2,8 +2,10 @@
 // Claude Code and claude.ai custom connectors both speak this, so no SDK is needed.
 
 import { CHECKIN_FIELDS, checkinPatch, upsertCheckinPartial } from "./checkins";
+import { markConnectorUsed } from "./connector";
 import { type Env, type PlanEntry, addCoachNote, getProfile, insertSession, overview, resolveGym, setPlan, updateProfile } from "./db";
 import { isIsoDate } from "./injury-dates";
+import { isOwnerInstance } from "./instance";
 import { ISSUE_LABELS, PRIORITIES, PRIORITY_TEXT, createIssue, githubEnabled, listIssues, listMilestones } from "./github";
 import { type Tool, dateSchema, today } from "./mcp-common";
 import { CHECKLIST_TOOL, InvalidParams, d1ChecklistLoader, handlePromptRequest } from "./mcp-prompts";
@@ -42,7 +44,7 @@ const CLIMBING_TEXT = OUTDOOR_TYPES.join("/");
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-const INSTRUCTIONS = `This server is a climber's personal training log (sessions, morning check-ins, hangboard
+const BASE_INSTRUCTIONS = `This server is a climber's personal training log (sessions, morning check-ins, hangboard
 timer logs, injuries, a training plan, profile/goals). The data is entered from a phone app with as few taps
 as possible, so values are rough.
 
@@ -181,14 +183,17 @@ don't map onto each other. A session with max_grade but no grade has text that i
 convert_grade converts a single grade, e.g. to write the plan in the system the climber's gym uses.
 
 Use query for ad-hoc analysis (read-only SQL, SQLite dialect; call get_schema first: its column
-comments, with units and scales, come from the server code, since the database itself keeps none).
+comments, with units and scales, come from the server code, since the database itself keeps none).`;
 
-If report_issue is available, it files issues on the app's own GitHub repo: feature ideas and bugs about
+// Owner instance only (#148): added instances have no issue or feedback triage.
+const TRIAGE_INSTRUCTIONS = `If report_issue is available, it files issues on the app's own GitHub repo: feature ideas and bugs about
 this app, never training notes or personal data (the repo is public). Call list_issues first to avoid
 duplicates, and write the issue so a developer can act on it. Give it a priority (${PRIORITY_TEXT}) and a
 milestone when one fits; it is added to the roadmap issue. App feedback the climber typed in the app arrives
 in start_daily_review's changes.new_feedback, with the priority the climber picked (null = not picked, choose
 one); record what you did with each one with resolve_feedback.`;
+
+const instructions = (env: Env) => (isOwnerInstance(env) ? `${BASE_INSTRUCTIONS}\n\n${TRIAGE_INSTRUCTIONS}` : BASE_INSTRUCTIONS);
 
 function readOnlySql(sql: string): string {
   const s = sql.trim().replace(/;\s*$/, "");
@@ -199,6 +204,8 @@ function readOnlySql(sql: string): string {
   }
   return s;
 }
+
+const issuesEnabled = (env: Env) => isOwnerInstance(env) && githubEnabled(env);
 
 const TOOLS: Tool[] = [
   {
@@ -484,7 +491,7 @@ const TOOLS: Tool[] = [
       properties: { state: { type: "string", enum: ["open", "closed", "all"], default: "open" } },
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
-    enabled: githubEnabled,
+    enabled: issuesEnabled,
     run: async (a, env) => {
       const [issues, milestones] = await Promise.all([listIssues(env, a.state ?? "open"), listMilestones(env)]);
       return { issues, milestones };
@@ -507,7 +514,7 @@ const TOOLS: Tool[] = [
       required: ["title", "body"],
     },
     annotations: { openWorldHint: true },
-    enabled: githubEnabled,
+    enabled: issuesEnabled,
     run: async (a, env) =>
       createIssue(env, a.title, a.body, { labels: a.labels, priority: a.priority, milestone: a.milestone, addToRoadmap: a.add_to_roadmap }),
   },
@@ -530,7 +537,7 @@ async function handleMessage(msg: JsonRpc, env: Env): Promise<object | null> {
         protocolVersion: SUPPORTED_VERSIONS.includes(requested) ? requested : SUPPORTED_VERSIONS[0],
         capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
         serverInfo: { name: "climbing-coach", version: "1.0.0" },
-        instructions: INSTRUCTIONS,
+        instructions: instructions(env),
       });
     }
     case "ping":
@@ -540,6 +547,8 @@ async function handleMessage(msg: JsonRpc, env: Env): Promise<object | null> {
     case "tools/call": {
       const tool = tools(env).find((t) => t.name === msg.params?.name);
       if (!tool) return fail(-32602, `Unknown tool: ${msg.params?.name}`);
+      // The app's Coach tab shows setup steps until this (#148). Never fails the call.
+      await markConnectorUsed(env.DB).catch((e) => console.error("connector use not recorded", e));
       try {
         const result = await tool.run(msg.params?.arguments ?? {}, env);
         const text = typeof result === "string" ? result : JSON.stringify(result, null, 2);

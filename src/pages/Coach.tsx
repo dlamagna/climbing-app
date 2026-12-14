@@ -1,14 +1,17 @@
 // The Coach tab (#80): everything the daily coach review shows or reads in one place. Questions to answer,
 // the latest coach note and review, picking climbing days, notes to the coach, coach activity and the pop-up
-// setting. Today keeps only a pointer here while questions are waiting, plus the weekly pop-up.
-import { useState } from "react";
+// setting. Today keeps only a pointer here while questions are waiting, plus the weekly pop-up. Until a Claude
+// connector has been used, it is only the steps to add one (#148).
+import { useEffect, useState } from "react";
 import { usePageState } from "../usePageState";
 import { useApi } from "../api";
+import { AddCoach, RunFromChat } from "../components/addCoach";
 import { ClimbingDaysPlanner, CoachQuestions, CoachUpdate, NoteToCoach } from "../components/coach";
 import { CoachActivity } from "../components/coachActivity";
 import { MissedReview } from "../components/missedReview";
 import { StepList } from "../components/StepList";
 import { Card, Chips, PageHeader } from "../components/ui";
+import { type ConnectorStatus, coachNeedsSetup } from "../connector";
 import { dayLabel, localDateOf, localToday } from "../dates";
 import { coachInMore, popupsEnabled, setCoachInMore, setPopupsEnabled } from "../prefs";
 import type { TodayView } from "../types";
@@ -25,7 +28,31 @@ export default function Coach() {
   const today = localToday();
   const { data, error, reload, setData } = useApi<TodayView>(`/today?date=${today}`);
   const sent = useApi<ClimberNote[]>("/coach/notes");
+  const connector = useApi<ConnectorStatus>("/coach/connector");
+  const needsSetup = coachNeedsSetup(connector.data);
 
+  // Coming back from Claude: check again, so the full tab appears without reopening the app.
+  const { reload: recheck } = connector;
+  useEffect(() => {
+    if (!needsSetup) return;
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      void recheck();
+      void reload();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [needsSetup, recheck, reload]);
+
+  if (needsSetup) {
+    return (
+      <div className="page">
+        <PageHeader title="Coach" sub="Connect your Claude account" />
+        <AddCoach />
+      </div>
+    );
+  }
+  if (!connector.data && !connector.error) return <div className="page"><p className="muted">Loading…</p></div>;
   if (!data) return <div className="page">{error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>}</div>;
 
   const [latest, ...earlier] = data.coach_notes;
@@ -49,6 +76,8 @@ export default function Coach() {
           <CoachUpdate run={data.coach_update} today={today} />
         </Card>
       )}
+
+      {connector.data && !connector.data.automatic && <RunFromChat />}
 
       <Card title="Your climbing days">
         <ClimbingDaysPlanner today={today} current={data.climbing_days ?? null} onSaved={reload} />
