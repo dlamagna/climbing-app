@@ -73,6 +73,11 @@ describe("coach switch off", () => {
     expect(page).not.toContain("Add a coach");
   });
 
+  it("nothing of the coach page shows while the switch isn't known", () => {
+    setCoachSwitch(undefined);
+    expect(render(Coach)).not.toMatch(/Coach asks|Notes to the coach|First review/);
+  });
+
   it("there is no Coach tab, wherever it was", () => {
     for (const inMore of [true, false]) expect(tabsFor(inMore, false).map((t) => t.route)).not.toContain("coach");
     expect(activeTabFor("coach", true, [])).toBe("more");

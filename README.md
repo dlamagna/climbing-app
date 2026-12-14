@@ -23,8 +23,8 @@ Claude app / Claude Code ─────/mcp──▶        ″
 ## Deploy your own copy
 
 You need a free [Cloudflare](https://dash.cloudflare.com/sign-up) account and a [GitHub](https://github.com)
-account. The Claude coach is optional and needs a Claude plan that supports custom connectors. Each copy has its own database: nobody else,
-including the maintainer, can see your data.
+account. The Claude coach is optional and needs a Claude plan that supports custom connectors. Each copy has
+its own database: nobody else, including the maintainer, can see your data.
 
 First generate two random tokens and keep them in a password manager. You can't read them back from
 Cloudflare later.
@@ -95,17 +95,17 @@ setup link or the APP_TOKEN.
 **Hosting for someone else.** Whoever hosts a copy can read everything stored in it, and the app says so.
 
 **Claude coach: off until you switch it on.** A new copy has no Claude features. To use them, switch **Claude
-coach** on under More → Profile & settings (saved with the account, so on all your devices). A copy that had
-already used a connector stays on. While it is off the app shows no coach, the connector refuses every tool
-and prompt, and nothing starts a routine or creates coach questions. The connector can't change the switch.
-Logging and a plan you add by hand work either way.
+coach** on under More → Profile & settings (saved with the account, so on all your devices). A copy that
+already held data when the switch was added stays on. While it is off the app shows no coach, the connector
+refuses every tool and prompt, and nothing starts a routine or creates coach questions. The connector can't
+change the switch. Logging and a plan you add by hand work either way.
 
-**Claude app (phone + web):** with the switch on, open More → Coach in the app and tap *Add a coach*: it opens Claude's
-add-connector dialog with the name and URL filled in (free and paid accounts; a free account allows one
-custom connector). Or by hand: on claude.ai, Customize → Connectors → *Add custom connector*, URL
+**Claude app (phone + web):** with the switch on, open More → Coach in the app and tap *Add a coach*: it opens
+Claude's add-connector dialog with the name and URL filled in (free and paid accounts; a free account allows
+one custom connector). Or by hand: on claude.ai, Customize → Connectors → *Add custom connector*, URL
 `https://climbing-app.<you>.workers.dev/mcp/<MCP_TOKEN>`. It then shows up in the iPhone app too. The Coach
-tab shows only these steps until Claude has used the connector once. Instances with `INSTANCE_ID` set offer
-no issue or feedback triage tools.
+tab shows only these steps until Claude has used the connector once. Instances with `INSTANCE_ID` set offer no
+issue or feedback triage tools.
 
 **Claude Code** (switch Claude coach on first):
 

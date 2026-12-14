@@ -114,6 +114,36 @@ describe("coach switch default", () => {
     expect(await get("/api/setup")).toEqual({ fresh: true }); // the choice alone isn't logged data
   });
 
+  const migration = () => sqlite.exec(readFileSync(join(MIGRATIONS, "0019_coach_switch.sql"), "utf8"));
+  const saved = () => sqlite.prepare("SELECT value FROM profile WHERE key = 'coach_enabled'").get();
+
+  it("upgrade: a new database gets no choice and stays off", async () => {
+    migration();
+    sqlite.exec("INSERT INTO profile (key, value) VALUES ('timezone', 'Etc/UTC')"); // set by the app itself
+    migration();
+    expect(saved()).toBeUndefined();
+    expect(await coachEnabled(env.DB as D1Database)).toBe(false);
+  });
+
+  it.each([
+    ["a plan written over the connector", "INSERT INTO plan (date, title, source) VALUES ('2026-01-01', 'Easy', 'coach')"],
+    ["filed feedback", "INSERT INTO app_feedback (text, status) VALUES ('Louder beeps', 'filed')"],
+    ["a logged session", "INSERT INTO sessions (date, type, duration_min, rpe) VALUES ('2026-01-01', 'boulder', 60, 5)"],
+    ["a check-in", "INSERT INTO checkins (date) VALUES ('2026-01-01')"],
+  ])("upgrade: a copy with only %s comes out on", async (_name, sql) => {
+    sqlite.exec(sql);
+    migration();
+    expect(saved()).toEqual({ value: "on" });
+    expect(await coachEnabled(env.DB as D1Database)).toBe(true);
+  });
+
+  it("upgrade: a choice already saved is kept", async () => {
+    await flip(false);
+    await logSession();
+    migration();
+    expect(await coachEnabled(env.DB as D1Database)).toBe(false);
+  });
+
   it("is on in the public demo's sample data", async () => {
     await seed(env.DB as never);
     expect(await coachEnabled(env.DB as D1Database)).toBe(true);
@@ -178,8 +208,10 @@ describe("coach switch off: the server refuses", () => {
   });
 
   it("MCP still checks the token first", async () => {
-    const res = await request("POST", "/mcp/wrong", { jsonrpc: "2.0", id: 1, method: "ping" }, "").catch((e) => e);
-    expect(res).toBeInstanceOf(SyntaxError); // a plain-text "Unauthorized", not a coach message
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_overview" } });
+    const res = await app.fetch(new Request(`${ORIGIN}/mcp/wrong`, { method: "POST", body }), env as never, ctx);
+    expect(res.status).toBe(401);
+    expect(await res.text()).toBe("Unauthorized");
   });
 
   it("starting a routine: after a logged session, and Run now", async () => {
@@ -221,6 +253,17 @@ describe("coach switch on: as before", () => {
 
   it("a logged session starts the review", async () => {
     await logSession();
+    expect(fired).toHaveLength(1);
+  });
+
+  it("switching on starts no review for a session logged while off", async () => {
+    await flip(false);
+    await logSession();
+    await flip(true);
+    await flip(true);
+    await request("POST", "/api/plan", { date: MONDAY, title: "Easy climbing" }); // any later write
+    expect(fired).toEqual([]);
+    await logSession(); // the next one does
     expect(fired).toHaveLength(1);
   });
 });

@@ -11,7 +11,7 @@ import { CoachActivity } from "../components/coachActivity";
 import { MissedReview } from "../components/missedReview";
 import { StepList } from "../components/StepList";
 import { Card, Chips, PageHeader } from "../components/ui";
-import { useCoachEnabled } from "../coachSwitch";
+import { refreshCoachSwitch, useCoachEnabled } from "../coachSwitch";
 import { type ConnectorStatus, coachNeedsSetup } from "../connector";
 import { dayLabel, localDateOf, localToday } from "../dates";
 import { coachInMore, popupsEnabled, setCoachInMore, setPopupsEnabled } from "../prefs";
@@ -31,6 +31,7 @@ export default function Coach() {
   const sent = useApi<ClimberNote[]>("/coach/notes");
   const connector = useApi<ConnectorStatus>("/coach/connector");
   const enabled = useCoachEnabled();
+  useEffect(() => void refreshCoachSwitch(), []);
   const needsSetup = coachNeedsSetup(connector.data);
 
   // Coming back from Claude: check again, so the full tab appears without reopening the app.
@@ -59,7 +60,10 @@ export default function Coach() {
       </div>
     );
   }
-  if (enabled === undefined && !connector.error) return <div className="page"><p className="muted">Loading…</p></div>;
+  // Not known yet (first open on this phone): show nothing of the coach until the server has said.
+  if (enabled === undefined) {
+    return <div className="page"><p className="muted">{connector.error ? "This page needs a connection the first time." : "Loading…"}</p></div>;
+  }
   if (needsSetup) {
     return (
       <div className="page">

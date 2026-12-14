@@ -13,7 +13,7 @@
 // is kept in routine_starts. A failed start isn't retried automatically: Run now on the Coach tab does that.
 
 import { nowStamp } from "./coach";
-import { COACH_OFF_MESSAGE, coachEnabled } from "./coachSwitch";
+import { COACH_OFF_MESSAGE, coachEnabled, loggedWhileOff } from "./coachSwitch";
 import type { Env } from "./db";
 import { BadRequest } from "./errors";
 import { githubEnabled, workerIssues } from "./github";
@@ -81,6 +81,7 @@ async function sessionToReview(db: D1Database, now: Date, doneTimerKey?: string)
   if (!s || !(minutesSince(s.created_at, now) <= SESSION_WINDOW_HOURS * 60)) return null;
   const timerDone = doneTimerKey !== undefined && s.client_id === `${doneTimerKey}:session`;
   if (s.client_id && TIMER_SESSION.test(s.client_id) && !timerDone && minutesSince(s.created_at, now) < TIMER_SETTLE_MIN) return null;
+  if (await loggedWhileOff(db, s.id)) return null;
   return s.id;
 }
 
