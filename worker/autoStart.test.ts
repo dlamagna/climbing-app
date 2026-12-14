@@ -63,6 +63,7 @@ beforeEach(() => {
     GITHUB_REPO: "someowner/somerepo",
     GITHUB_ROADMAP_ISSUE: "1",
   } as unknown as Env;
+  sqlite.exec("INSERT INTO connector_use (id) VALUES (1)"); // a copy that uses Claude: the coach is on
   fired = [];
   status = 200;
   openItems = [item({ number: 5, labels: ["bug", "priority: P1"] })];

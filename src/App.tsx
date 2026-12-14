@@ -16,6 +16,7 @@ import Plan from "./pages/Plan";
 import Settings from "./pages/Settings";
 import Timer from "./pages/Timer";
 import Today from "./pages/Today";
+import { refreshCoachSwitch, useCoachEnabled } from "./coachSwitch";
 import { localToday } from "./dates";
 import { coachInMore, setWelcomedOn } from "./prefs";
 import {
@@ -100,6 +101,7 @@ export default function App() {
   const route = path.split("?")[0] || "today";
   const [message, setMessage] = useState<ToastMessage | null>(null);
   const [coachMore, setCoachMore] = useState(coachInMore);
+  const coach = useCoachEnabled() === true;
   const [link, setLink] = useState(pendingSetupToken);
   const [linkFailed, setLinkFailed] = useState<{ notice: string; retry: string } | null>(null);
   const [welcome, setWelcome] = useState(false);
@@ -140,7 +142,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (authed) void sync();
+    if (!authed) return;
+    void sync();
+    // The coach switch may have been changed on another device.
+    const check = () => {
+      if (document.visibilityState === "visible") void refreshCoachSwitch();
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    return () => {
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
+    };
   }, [authed]);
 
   useEffect(() => {
@@ -205,7 +219,7 @@ export default function App() {
   }
 
   const Page = ROUTES[route] ?? Today;
-  const activeTab = activeTabFor(route, coachMore, MORE_ROUTES);
+  const activeTab = activeTabFor(route, coachMore || !coach, MORE_ROUTES);
 
   return (
     <>
@@ -215,7 +229,7 @@ export default function App() {
       {pendingCount() > 0 && <div className="pending">{pendingCount()} unsynced</div>}
       {toastView}
       <nav className="tabbar">
-        {tabsFor(coachMore).map((t) => (
+        {tabsFor(coachMore, coach).map((t) => (
           <a key={t.route} href={`#/${t.route}`} className={t.route === activeTab ? "on" : ""}>
             <span className="tab-icon" aria-hidden>{t.icon}</span>
             {t.label}

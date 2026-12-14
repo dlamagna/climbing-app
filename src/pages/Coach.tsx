@@ -1,7 +1,7 @@
 // The Coach tab (#80): everything the daily coach review shows or reads in one place. Questions to answer,
 // the latest coach note and review, picking climbing days, notes to the coach, coach activity and the pop-up
 // setting. Today keeps only a pointer here while questions are waiting, plus the weekly pop-up. Until a Claude
-// connector has been used, it is only the steps to add one (#148).
+// connector has been used, it is only the steps to add one (#148). With the coach switched off it only says so.
 import { useEffect, useState } from "react";
 import { usePageState } from "../usePageState";
 import { useApi } from "../api";
@@ -11,6 +11,7 @@ import { CoachActivity } from "../components/coachActivity";
 import { MissedReview } from "../components/missedReview";
 import { StepList } from "../components/StepList";
 import { Card, Chips, PageHeader } from "../components/ui";
+import { useCoachEnabled } from "../coachSwitch";
 import { type ConnectorStatus, coachNeedsSetup } from "../connector";
 import { dayLabel, localDateOf, localToday } from "../dates";
 import { coachInMore, popupsEnabled, setCoachInMore, setPopupsEnabled } from "../prefs";
@@ -29,6 +30,7 @@ export default function Coach() {
   const { data, error, reload, setData } = useApi<TodayView>(`/today?date=${today}`);
   const sent = useApi<ClimberNote[]>("/coach/notes");
   const connector = useApi<ConnectorStatus>("/coach/connector");
+  const enabled = useCoachEnabled();
   const needsSetup = coachNeedsSetup(connector.data);
 
   // Coming back from Claude: check again, so the full tab appears without reopening the app.
@@ -44,6 +46,20 @@ export default function Coach() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [needsSetup, recheck, reload]);
 
+  if (enabled === false) {
+    return (
+      <div className="page">
+        <PageHeader title="Coach" back="#/more" />
+        <Card>
+          <p>Claude coach is turned off.</p>
+          <a className="btn block" href="#/settings">
+            Switch it on in Profile & settings
+          </a>
+        </Card>
+      </div>
+    );
+  }
+  if (enabled === undefined && !connector.error) return <div className="page"><p className="muted">Loading…</p></div>;
   if (needsSetup) {
     return (
       <div className="page">

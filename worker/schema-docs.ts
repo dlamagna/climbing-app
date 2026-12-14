@@ -35,7 +35,7 @@ export const TABLE_DOCS: Record<string, string> = {
   routine_starts: "starts of the coach review and issue worker routines: automatic ones when a session is logged, and Run now from the app's Coach tab",
   coach_questions: "questions Claude asks the climber (MCP ask_question); shown on the app's Coach tab until answered, skipped, expired or closed",
   benchmarks: "benchmark / test results over time",
-  profile: "free-form facts about the climber as key/value pairs: goal, trip_date, level, availability, timezone... Not injuries: those are rows in injuries",
+  profile: "free-form facts about the climber as key/value pairs: goal, trip_date, level, availability, timezone... Not injuries: those are rows in injuries. The coach_enabled row is the app's Claude coach switch, changed only in the app",
 };
 
 export const COLUMN_DOCS: Record<string, Record<string, string>> = {

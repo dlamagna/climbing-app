@@ -48,12 +48,13 @@ beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   for (const f of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) sqlite.exec(readFileSync(join(MIGRATIONS, f), "utf8"));
   env = { DB: d1(sqlite), APP_TOKEN: APP, MCP_TOKEN: MCP };
+  sqlite.exec("INSERT INTO profile (key, value) VALUES ('coach_enabled', 'on')"); // the switch: coachSwitch.test.ts
 });
 
 const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} } as unknown as ExecutionContext;
 const get = async (path: string, token: string | null = APP) =>
   app.fetch(new Request(ORIGIN + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} }), env as never, ctx);
-const status = async () => (await get("/api/coach/connector")).json() as Promise<{ used: boolean; automatic: boolean; triage: boolean }>;
+const status = async () => (await get("/api/coach/connector")).json() as Promise<{ enabled: boolean; used: boolean; automatic: boolean; triage: boolean }>;
 
 async function rpc(method: string, params: unknown = {}) {
   const res = await app.fetch(
@@ -110,7 +111,7 @@ describe("#148 connector URL", () => {
 
 describe("#148 connector used", () => {
   it("#148 is false on a new copy, also after the connector is only added and listed", async () => {
-    expect(await status()).toEqual({ used: false, automatic: false, triage: true });
+    expect(await status()).toEqual({ enabled: true, used: false, automatic: false, triage: true });
     await rpc("initialize");
     await rpc("tools/list");
     await call("no_such_tool");

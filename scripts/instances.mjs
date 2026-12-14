@@ -209,6 +209,7 @@ function newInstance(ctx, deps, id, resume) {
     deps.log(`${id} is deployed. These links contain its tokens: send them privately, never paste them anywhere public.`);
     deps.log(`Setup link:       ${host}/#setup=${tokens.APP_TOKEN}`);
     deps.log(`Claude connector: ${host}/mcp/${tokens.MCP_TOKEN}`);
+    deps.log("The connector works once Claude coach is switched on in the app (More → Profile & settings).");
     deps.log(`Tokens are saved in ${DIR}/${id}.tokens.`);
   } catch (e) {
     if (e instanceof Failure) e.message += `\nNothing is lost. Fix the problem, then: npm run instance:new -- ${id} --resume`;

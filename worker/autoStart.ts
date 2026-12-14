@@ -13,7 +13,9 @@
 // is kept in routine_starts. A failed start isn't retried automatically: Run now on the Coach tab does that.
 
 import { nowStamp } from "./coach";
+import { COACH_OFF_MESSAGE, coachEnabled } from "./coachSwitch";
 import type { Env } from "./db";
+import { BadRequest } from "./errors";
 import { githubEnabled, workerIssues } from "./github";
 import { type RoutineName, fireRoutine, routinesAvailable } from "./routines";
 
@@ -141,7 +143,7 @@ async function startWorker(env: Env, now: Date): Promise<boolean> {
 // Called after every successful write. Returns which routines it tried to start (for tests).
 export async function startAfterWrite(env: Env, now = new Date(), doneTimerKey?: string): Promise<RoutineName[]> {
   const available = routinesAvailable(env);
-  if (!available.review) return [];
+  if (!available.review || !(await coachEnabled(env.DB))) return [];
   const tried: RoutineName[] = [];
   if (await startReview(env, now, doneTimerKey)) tried.push("review");
   if (available.worker && (await startWorker(env, now))) tried.push("worker");
@@ -150,6 +152,7 @@ export async function startAfterWrite(env: Env, now = new Date(), doneTimerKey?:
 
 // "Run now" on the Coach tab. Errors go back to the app as before; a successful start is logged.
 export async function startFromApp(env: Env, routine: RoutineName, now = new Date()): Promise<{ session_url: string | null }> {
+  if (!(await coachEnabled(env.DB))) throw new BadRequest(COACH_OFF_MESSAGE);
   const result = await fireRoutine(
     env,
     routine,
@@ -215,7 +218,7 @@ async function missedReview(db: D1Database, now: Date): Promise<AutoStartStatus[
 export async function autoStartStatus(env: Env, now = new Date()): Promise<AutoStartStatus> {
   const available = routinesAvailable(env);
   const status: AutoStartStatus = { enabled: available.review, worker: available.review && available.worker, last: null, missed: null, running: [] };
-  if (!status.enabled) return status;
+  if (!status.enabled || !(await coachEnabled(env.DB))) return { ...status, enabled: false, worker: false };
   status.last = await env.DB
     .prepare("SELECT * FROM routine_starts WHERE started_by = 'session' ORDER BY id DESC LIMIT 1")
     .first<RoutineStart>();

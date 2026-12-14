@@ -20,6 +20,7 @@ import { StepList } from "../components/StepList";
 import { PlanFlags, StatusChip, WeekSoFar } from "../components/planStatus";
 import { WeekSummary } from "../components/WeekSummary";
 import { Card, Chips, DatePicker, Field, Stepper, range } from "../components/ui";
+import { useCoachEnabled } from "../coachSwitch";
 import { changeLabel, loadChange } from "../loadChange";
 import { dayLabel, localToday, prettyDate } from "../dates";
 import { type Checkin, type Injury, type LoadStats, type PlanEntry, type Readiness, type TodayView, typeLabel } from "../types";
@@ -31,6 +32,7 @@ export default function Today() {
   const today = localToday();
   const { data, error, reload, setData } = useApi<TodayView>(`/today?date=${today}`);
   const [editing, setEditing] = useState(false);
+  const coach = useCoachEnabled() === true;
 
   if (!data) return <div className="page">{error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>}</div>;
 
@@ -78,9 +80,9 @@ export default function Today() {
 
       <ReadinessBanner readiness={data.readiness} />
 
-      <MissedReview />
-      <WeeklyPopup questions={data.coach_questions ?? []} today={today} onAnswered={answered} />
-      {waiting > 0 && (
+      {coach && <MissedReview />}
+      {coach && <WeeklyPopup questions={data.coach_questions ?? []} today={today} onAnswered={answered} />}
+      {coach && waiting > 0 && (
         <a className="card tone-accent coach-link" href="#/coach">
           <strong>{waiting === 1 ? "The coach has a question" : `The coach has ${waiting} questions`}</strong>
           <span className="small">Answer in Coach →</span>
@@ -91,7 +93,9 @@ export default function Today() {
         {todaysPlan.length ? (
           todaysPlan.map((p) => <PlanItem key={p.id} entry={p} today={today} onChanged={reload} />)
         ) : (
-          <p className="muted">Nothing planned. Ask Claude to write your plan, or add one under More → Plan.</p>
+          <p className="muted">
+            {coach ? "Nothing planned. Ask Claude to write your plan, or add one under More → Plan." : "Nothing planned. Add a session under More → Plan."}
+          </p>
         )}
         {testsLabel(todaysPlan) && <p className="small">Tests today: {testsLabel(todaysPlan)}</p>}
         {upcoming.length > 0 && (

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { savedToast, send, useApi } from "../api";
+import { useCoachEnabled } from "../coachSwitch";
 import { WeekSoFar } from "../components/planStatus";
 import { Card, Chips, Field, PageHeader } from "../components/ui";
 import { addDays, dayLabel, localToday } from "../dates";
@@ -13,6 +14,7 @@ export default function Plan() {
   // From a week back, so past days show what happened (and Monday onwards feeds the week-so-far line).
   const { data, error, reload } = useApi<PlanEntry[]>(`/plan?from=${addDays(today, -7)}&to=${addDays(today, 41)}&today=${today}`);
   const [adding, setAdding] = useState(false);
+  const coach = useCoachEnabled() === true;
 
   async function remove(id: number) {
     if (!confirm("Remove this from the plan?")) return;
@@ -25,12 +27,14 @@ export default function Plan() {
   return (
     <div className="page">
       <PageHeader title="Plan" sub="Last week and the next 6" back="#/more" />
-      <Card tone="accent">
-        <p className="small">
-          Easiest way to fill this: ask Claude something like <em>"Write my training plan for the next 4 weeks"</em>. It reads your profile and
-          history, then saves the plan here.
-        </p>
-      </Card>
+      {coach && (
+        <Card tone="accent">
+          <p className="small">
+            Easiest way to fill this: ask Claude something like <em>"Write my training plan for the next 4 weeks"</em>. It reads your profile
+            and history, then saves the plan here.
+          </p>
+        </Card>
+      )}
       {adding ? <AddEntry today={today} onDone={() => (setAdding(false), reload())} /> : (
         <button className="btn block" onClick={() => setAdding(true)}>+ Add a session by hand</button>
       )}

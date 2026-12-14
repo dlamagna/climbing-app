@@ -47,7 +47,7 @@ export function ProfileInjuryBanner({ activeCount, onTracked }: { activeCount: n
     <Card tone="warn" title={stage === "clear" ? "Injury tracked" : "Turn this into a tracked injury?"}>
       <p className="muted small">
         {stage === "clear"
-          ? "Remove the old note from your profile? Claude now reads the tracked injury instead."
+          ? "Remove the old note from your profile? The tracked injury replaces it."
           : "Your profile mentions an injury, but only tracked injuries get the morning check and a pain trend."}
       </p>
       <p className="prewrap small">“{text}”</p>

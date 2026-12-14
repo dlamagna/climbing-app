@@ -23,6 +23,7 @@ import {
 } from "./db";
 import { parseExpectedBenchmarks, sessionBenchmarkWrites } from "./benchmarks";
 import { addClimberNote, addFeedback, answerQuestion, coachActivity, deleteFeedback, editFeedback, listClimberNotes, listFeedback, setClimbingDays } from "./coach";
+import { COACH_OFF_MESSAGE, coachEnabled, setCoachEnabled } from "./coachSwitch";
 import { connectorUrl, connectorUsed } from "./connector";
 import { BadRequest, NotFound } from "./errors";
 import { withIssueStatus } from "./github";
@@ -458,9 +459,20 @@ api.get("/coach/runs", async (c) =>
 
 // Connecting a Claude account (#148). The status is safe to cache on the phone; the URL contains MCP_TOKEN, so it
 // has its own request that the app never stores.
-api.get("/coach/connector", async (c) =>
-  c.json({ used: await connectorUsed(c.env.DB), automatic: routinesAvailable(c.env).review, triage: isOwnerInstance(c.env) }),
-);
+const connectorStatus = async (env: Env) => ({
+  enabled: await coachEnabled(env.DB),
+  used: await connectorUsed(env.DB),
+  automatic: routinesAvailable(env).review,
+  triage: isOwnerInstance(env),
+});
+api.get("/coach/connector", async (c) => c.json(await connectorStatus(c.env)));
+// The "Claude coach" switch in Profile & settings (worker/coachSwitch.ts). App token only: MCP can't change it.
+api.put("/coach/enabled", async (c) => {
+  const { enabled } = await c.req.json();
+  if (typeof enabled !== "boolean") throw new BadRequest("enabled must be true or false");
+  await setCoachEnabled(c.env.DB, enabled);
+  return c.json(await connectorStatus(c.env));
+});
 api.get("/coach/connector/url", (c) => {
   c.header("Cache-Control", "no-store");
   return c.json({ url: connectorUrl(new URL(c.req.url).origin, c.env.MCP_TOKEN) });
@@ -468,7 +480,9 @@ api.get("/coach/connector/url", (c) => {
 
 // Start the coach review or the issue worker now, from Coach → Coach activity (needs the routine's
 // API trigger secrets; see worker/routines.ts). The same triggers start them after a logged session.
-api.get("/coach/routines", (c) => c.json(routinesAvailable(c.env)));
+api.get("/coach/routines", async (c) =>
+  c.json((await coachEnabled(c.env.DB)) ? routinesAvailable(c.env) : { review: false, worker: false }),
+);
 api.post("/coach/routines/:name/run", async (c) => {
   const name = c.req.param("name");
   if (!isRoutineName(name)) throw new NotFound(`No routine "${name}"`);
@@ -477,6 +491,7 @@ api.post("/coach/routines/:name/run", async (c) => {
 
 // Climbing days picked with Today's "Plan my climbing days" button (#56): { days: [dates], note }.
 api.put("/coach/climbing-days", async (c) => {
+  if (!(await coachEnabled(c.env.DB))) throw new BadRequest(COACH_OFF_MESSAGE); // it creates a coach question
   const today = todayIn((await getProfile(c.env.DB)).timezone);
   return c.json(await setClimbingDays(c.env.DB, await c.req.json(), today));
 });

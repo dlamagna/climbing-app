@@ -5,6 +5,7 @@ import { useState } from "react";
 import { usePageState } from "../usePageState";
 import { isQueued, savedToast, send, useApi } from "../api";
 import { Card, Chips, Field, OverflowMenu, PageHeader } from "../components/ui";
+import { useCoachEnabled } from "../coachSwitch";
 import { dayLabel, localDateOf, localToday } from "../dates";
 import type { ConnectorStatus } from "../connector";
 import { feedbackCopy } from "../feedbackCopy";
@@ -31,7 +32,8 @@ export default function Feedback() {
   const today = localToday();
   const { data, error, reload } = useApi<AppFeedback[]>("/feedback");
   const triage = useApi<ConnectorStatus>("/coach/connector").data?.triage;
-  const copy = feedbackCopy(triage);
+  const coach = useCoachEnabled() === true;
+  const copy = feedbackCopy(coach && triage); // nothing triages while the coach is off
   const PRIORITIES = copy.priorities;
   const STATUS = statusLabels(copy.waiting);
   const STATUS_FILTERS = (Object.keys(STATUS) as AppFeedback["status"][]).map((value) => ({ value, label: STATUS[value] }));

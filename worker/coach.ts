@@ -716,7 +716,7 @@ export async function changesSince(
     all<ReviewChanges["injury_updates"][number]>(
       db, "SELECT injury_id, date, pain, trend, red_flags FROM injury_updates WHERE created_at >= ? ORDER BY date, id", s,
     ),
-    all<{ key: string }>(db, "SELECT key FROM profile WHERE updated_at > ? ORDER BY key", p),
+    all<{ key: string }>(db, "SELECT key FROM profile WHERE updated_at > ? AND key != 'coach_enabled' ORDER BY key", p),
     all<{ id: number; date: string; title: string }>(
       db, "SELECT id, date, title FROM plan WHERE source = 'app' AND created_at >= ? ORDER BY date, id", s,
     ),

@@ -2,6 +2,7 @@
 // Claude Code and claude.ai custom connectors both speak this, so no SDK is needed.
 
 import { CHECKIN_FIELDS, checkinPatch, upsertCheckinPartial } from "./checkins";
+import { COACH_KEY, COACH_OFF_MESSAGE, coachEnabled } from "./coachSwitch";
 import { markConnectorUsed } from "./connector";
 import { type Env, type PlanEntry, addCoachNote, getProfile, insertSession, overview, resolveGym, setPlan, updateProfile } from "./db";
 import { isIsoDate } from "./injury-dates";
@@ -474,10 +475,15 @@ const TOOLS: Tool[] = [
     },
     run: async (a, env) => {
       if (typeof a.values !== "object" || a.values === null) throw new Error("values must be an object");
-      const { allowed, rejected } = splitProfileUpdate(a.values);
+      const { [COACH_KEY]: coachSwitch, ...values } = a.values;
+      const { allowed, rejected } = splitProfileUpdate(values);
       await updateProfile(env.DB, allowed);
       const profile = await getProfile(env.DB);
-      return rejected.length ? { profile, warnings: [rejectedProfileWarning(rejected)] } : { profile };
+      const warnings = [
+        ...(rejected.length ? [rejectedProfileWarning(rejected)] : []),
+        ...(coachSwitch === undefined ? [] : [`Not saved: ${COACH_KEY}. The Claude coach switch is changed only in the app.`]),
+      ];
+      return warnings.length ? { profile, warnings } : { profile };
     },
   },
   ...WRITE_TOOLS,
@@ -547,6 +553,8 @@ async function handleMessage(msg: JsonRpc, env: Env): Promise<object | null> {
     case "tools/call": {
       const tool = tools(env).find((t) => t.name === msg.params?.name);
       if (!tool) return fail(-32602, `Unknown tool: ${msg.params?.name}`);
+      // Switched off in the app: refused, and it doesn't count as the connector being used.
+      if (!(await coachEnabled(env.DB))) return reply({ content: [{ type: "text", text: COACH_OFF_MESSAGE }], isError: true });
       // The app's Coach tab shows setup steps until this (#148). Never fails the call.
       await markConnectorUsed(env.DB).catch((e) => console.error("connector use not recorded", e));
       try {
@@ -559,6 +567,8 @@ async function handleMessage(msg: JsonRpc, env: Env): Promise<object | null> {
     }
     case "prompts/list":
     case "prompts/get":
+      // The lists stay (they hold no data), so a connector added while off works once switched on.
+      if (msg.method === "prompts/get" && !(await coachEnabled(env.DB))) return fail(-32000, COACH_OFF_MESSAGE);
       try {
         return reply(await handlePromptRequest(msg.method, msg.params, d1ChecklistLoader(env)));
       } catch (e) {

@@ -16,7 +16,7 @@ const USER_TABLES = [
 
 export const FRESH_SQL = `SELECT ${[
   ...USER_TABLES.map((t) => `EXISTS (SELECT 1 FROM ${t})`),
-  "EXISTS (SELECT 1 FROM profile WHERE key != 'timezone')",
+  "EXISTS (SELECT 1 FROM profile WHERE key NOT IN ('timezone', 'coach_enabled'))",
 ].join(" OR ")} AS used`;
 
 export async function isFresh(db: D1Database): Promise<boolean> {
