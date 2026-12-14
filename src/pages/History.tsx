@@ -58,7 +58,7 @@ export default function History() {
           />
         </div>
         {chart === "load" ? (
-          <LoadChart weeks={data.load.weeks} baseline={baselineNote(data.load)} />
+          <LoadChart weeks={data.load.weeks} baseline={data.load.history_days ? baselineNote(data.load) : null} />
         ) : (
           <TypeWeekChart weekStarts={data.load.weeks.map((w) => w.week_start)} sessions={data.sessions} />
         )}

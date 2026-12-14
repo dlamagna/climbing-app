@@ -18,7 +18,16 @@ import Timer from "./pages/Timer";
 import Today from "./pages/Today";
 import { localToday } from "./dates";
 import { coachInMore, setWelcomedOn } from "./prefs";
-import { clearSetupToken, isStandalone, markSetupDone, pendingSetupToken, setupDone, tokenFromInput } from "./setup";
+import {
+  clearSetupToken,
+  isStandalone,
+  markSetupDone,
+  otherLinkHost,
+  pendingSetupToken,
+  setupDone,
+  tokenFromInput,
+  welcomeDue,
+} from "./setup";
 import { activeTabFor, tabsFor } from "./tabs";
 import { saveScroll, savedScroll } from "./viewState";
 
@@ -103,16 +112,11 @@ export default function App() {
 
   // A new, empty account gets the welcome steps. One with data never does, and isn't asked about again.
   useEffect(() => {
-    if (!authed || link !== null || setupDone() || pendingCount() > 0) return;
     let live = true;
-    sendNow<{ fresh: boolean }>("GET", "/setup").then(
-      ({ fresh }) => {
-        if (!live) return;
-        if (fresh) setWelcome(true);
-        else markSetupDone();
-      },
-      () => {}, // offline: ask again next time
-    );
+    const state = { authed, link, done: setupDone(), pending: pendingCount() };
+    void welcomeDue(state, () => sendNow<{ fresh: boolean }>("GET", "/setup"), markSetupDone).then((due) => {
+      if (live && due) setWelcome(true);
+    });
     return () => {
       live = false;
     };
@@ -228,6 +232,8 @@ function TokenScreen({ failed, onDone }: { failed: { notice: string; retry: stri
   const [busy, setBusy] = useState(false);
 
   async function submit() {
+    const other = otherLinkHost(value, location.host);
+    if (other) return setError(`That setup link is for ${other}, not this app. Open it there, or paste this app's token.`);
     setBusy(true);
     try {
       const token = tokenFromInput(value);

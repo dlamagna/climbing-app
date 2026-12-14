@@ -1,7 +1,16 @@
 // First-run setup (#150): the setup link, pasting it, and the welcome step's profile entries.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthError, checkToken, get } from "./api";
-import { captureSetupLink, checkSetupLink, clearSetupToken, pendingSetupToken, setupProfile, tokenFromInput } from "./setup";
+import {
+  captureSetupLink,
+  checkSetupLink,
+  clearSetupToken,
+  otherLinkHost,
+  pendingSetupToken,
+  setupProfile,
+  tokenFromInput,
+  welcomeDue,
+} from "./setup";
 
 const TOKEN = "made-up-token-1234";
 
@@ -53,6 +62,21 @@ describe("#150 setup link", () => {
   it("accepts a pasted link or a bare token", () => {
     expect(tokenFromInput(` https://climb.example/#setup=${TOKEN} `)).toBe(TOKEN);
     expect(tokenFromInput(`  ${TOKEN}\n`)).toBe(TOKEN);
+  });
+});
+
+describe("#150 a pasted link for another host", () => {
+  it("is named, so its token isn't sent here", () => {
+    for (const text of [`https://other.example/#setup=${TOKEN}`, ` other.example/#setup=${TOKEN}`, `Open https://Other.example/#setup=${TOKEN}`]) {
+      expect(otherLinkHost(text, "climb.example")).toBe("other.example");
+    }
+  });
+
+  it("lets this app's own link, a bare fragment and a bare token through", () => {
+    for (const text of [`https://climb.example/#setup=${TOKEN}`, `climb.example/#setup=${TOKEN}`, `#setup=${TOKEN}`, TOKEN]) {
+      expect(otherLinkHost(text, "climb.example")).toBeNull();
+    }
+    expect(otherLinkHost(`http://localhost:8787/#setup=${TOKEN}`, "localhost:8787")).toBeNull();
   });
 });
 
@@ -119,6 +143,13 @@ describe("#150 checking a token", () => {
     expect(urls).toEqual(["/api/profile"]);
   });
 
+  it("a token that can't go in a header is rejected without a request, not reported as offline", async () => {
+    for (const token of ["made-up\ntoken", "made-up-\u20ac"]) {
+      expect(await checkSetupLink(token, null, checkToken)).toBe("rejected");
+    }
+    expect(urls).toEqual([]);
+  });
+
   it("the stored token being refused still signs out", async () => {
     await expect(get("/today")).rejects.toBeInstanceOf(AuthError);
     expect(events).toEqual(["climb:auth"]);
@@ -133,5 +164,42 @@ describe("#150 welcome step", () => {
       timezone: "Etc/UTC",
     });
     expect(setupProfile("  ", [], "")).toEqual({});
+  });
+});
+
+describe("#150 when the welcome steps show", () => {
+  const signedIn = { authed: true, link: null, done: false, pending: 0 };
+
+  it("an account with data never sees them, and is not asked about again", async () => {
+    const markDone = vi.fn();
+    expect(await welcomeDue(signedIn, async () => ({ fresh: false }), markDone)).toBe(false);
+    expect(markDone).toHaveBeenCalledOnce();
+
+    const fetchSetup = vi.fn();
+    expect(await welcomeDue({ ...signedIn, done: true }, fetchSetup, markDone)).toBe(false);
+    expect(fetchSetup).not.toHaveBeenCalled();
+  });
+
+  it("an empty account sees them, and stays unmarked until they are closed", async () => {
+    const markDone = vi.fn();
+    expect(await welcomeDue(signedIn, async () => ({ fresh: true }), markDone)).toBe(true);
+    expect(markDone).not.toHaveBeenCalled();
+  });
+
+  it("doesn't ask while signed out, handling a link or holding unsent entries", async () => {
+    const fetchSetup = vi.fn();
+    for (const state of [{ authed: false }, { link: TOKEN }, { pending: 1 }]) {
+      expect(await welcomeDue({ ...signedIn, ...state }, fetchSetup, vi.fn())).toBe(false);
+    }
+    expect(fetchSetup).not.toHaveBeenCalled();
+  });
+
+  it("offline, shows nothing and asks again next time", async () => {
+    const markDone = vi.fn();
+    const offline = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    expect(await welcomeDue(signedIn, offline, markDone)).toBe(false);
+    expect(markDone).not.toHaveBeenCalled();
   });
 });

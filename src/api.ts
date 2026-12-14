@@ -101,7 +101,12 @@ export async function fetchFile(path: string): Promise<File> {
   return new File([blob], name, { type: blob.type || "application/octet-stream" });
 }
 
-export const checkToken = (token: string) => request("GET", "/profile", undefined, token);
+// fetch throws the same TypeError for a character that can't go in a header as for no network, so a token with one
+// (a line break, or anything outside Latin-1) is refused here instead of being reported as offline.
+export async function checkToken(token: string) {
+  if (/[\0\r\n]|[^\0-\xff]/.test(token)) throw new AuthError("That token didn't work.");
+  return request("GET", "/profile", undefined, token);
+}
 
 // A write that must not be queued and replayed later when offline (starting a coach run): it either
 // happens now or fails with the network error.

@@ -23,6 +23,16 @@ export function tokenFromInput(text: string): string {
   return link ? decode(link[1]) : text.trim();
 }
 
+// The host a pasted setup link is for, when it isn't this one (else null): its token belongs to another copy of the
+// app, so it isn't sent here. A bare token or code has no host.
+const LINK_HOST = /(?:https?:\/\/([^\s/?#]+)|^([^\s/?#:]+\.[^\s/?#]+))[^\s#]*#\/?setup=/i;
+
+export function otherLinkHost(text: string, host: string): string | null {
+  const match = LINK_HOST.exec(text.trim());
+  const linked = (match?.[1] ?? match?.[2])?.toLowerCase();
+  return linked && linked !== host.toLowerCase() ? linked : null;
+}
+
 export interface SetupWindow {
   location: { hash: string; pathname: string; search: string };
   history: { state: unknown; replaceState(data: unknown, unused: string, url: string): void };
@@ -93,6 +103,31 @@ export function markSetupDone() {
   } catch {
     // the server check still keeps the welcome away once there is data
   }
+}
+
+export interface WelcomeState {
+  authed: boolean;
+  link: string | null; // a setup link still being handled
+  done: boolean; // setupDone()
+  pending: number; // offline writes not sent yet
+}
+
+// Whether to show the welcome steps now. The server is only asked when this phone can't already tell, and an
+// account with data is marked done so it is never asked about again. Offline: false, and ask again next time.
+export async function welcomeDue(
+  { authed, link, done, pending }: WelcomeState,
+  fetchSetup: () => Promise<{ fresh: boolean }>,
+  markDone: () => void,
+): Promise<boolean> {
+  if (!authed || link !== null || done || pending > 0) return false;
+  let fresh: boolean;
+  try {
+    ({ fresh } = await fetchSetup());
+  } catch {
+    return false;
+  }
+  if (!fresh) markDone();
+  return fresh;
 }
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
