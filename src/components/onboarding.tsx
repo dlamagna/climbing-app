@@ -14,6 +14,40 @@ export function HostingNotice() {
   );
 }
 
+export function ClaudeUses() {
+  return (
+    <>
+      <p className="small">You can use Claude to:</p>
+      <ul className="small">
+        <li>Ask how to train today</li>
+        <li>Write and adjust your training plan</li>
+        <li>Spot patterns, like how sleep affects your sessions</li>
+      </ul>
+    </>
+  );
+}
+
+function ClaudeSetup() {
+  return (
+    <Card title="Set up Claude (optional)">
+      <p className="small">
+        Claude can be your climbing coach. It is <strong>turned off by default</strong>, and the app works without it.
+      </p>
+      <ClaudeUses />
+      <p className="small">To turn it on:</p>
+      <ol className="steps">
+        <li>
+          Go to <strong>More → Profile & settings</strong>.
+        </li>
+        <li>
+          Under <strong>Claude coach</strong>, tap <strong>On</strong>.
+        </li>
+        <li>Follow the steps that appear to connect your Claude account. A free account works.</li>
+      </ol>
+    </Card>
+  );
+}
+
 export function HomeScreenSteps() {
   const [shown, setShown] = useState(false);
 
@@ -79,6 +113,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
           <Card title="Add it to your home screen">
             <HomeScreenSteps />
           </Card>
+          <ClaudeSetup />
           <button type="button" className="btn primary block" onClick={() => setStep("profile")}>
             Next
           </button>
@@ -94,6 +129,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
           <Field label="Timezone" hint="taken from this phone and kept up to date">
             <p>{timezone || "Unknown"}</p>
           </Field>
+          <ClaudeSetup />
           <button type="button" className="btn primary block" disabled={busy} onClick={save}>
             Save and start
           </button>

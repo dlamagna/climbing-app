@@ -97,8 +97,14 @@ usually stays signed in; if it asks, paste the same code, link or token.
 
 **Hosting for someone else.** Whoever hosts a copy can read everything stored in it, and the app says so.
 
-**Claude coach: off until you switch it on.** A new copy has no Claude features. To use them, switch **Claude
-coach** on under More → Profile & settings (saved with the account, so on all your devices). A copy that
+**Claude coach: off until you switch it on.** A new copy has no Claude features. With it on, you can use Claude to:
+
+- ask how to train today
+- write and adjust your training plan
+- spot patterns, like how sleep affects your sessions
+
+To set it up, switch **Claude
+coach** on under More → Profile & settings (saved with the account, so on all your devices), then connect your account as below. A copy that
 already held data when the switch was added stays on. While it is off the app shows no coach, the connector
 refuses every tool and prompt, and nothing starts a routine or creates coach questions. The connector can't
 change the switch. Logging and a plan you add by hand work either way.
