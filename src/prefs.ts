@@ -21,6 +21,26 @@ export function setPopupsEnabled(on: boolean) {
   }
 }
 
+const WELCOMED_KEY = "climb.welcomed";
+
+// The day the welcome steps (#150) were closed here. The weekly pop-up waits until the next day, so it doesn't
+// ask about climbing days straight after the welcome step did.
+export function welcomedOn(): string | null {
+  try {
+    return localStorage.getItem(WELCOMED_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setWelcomedOn(date: string) {
+  try {
+    localStorage.setItem(WELCOMED_KEY, date);
+  } catch {
+    // the pop-up just shows today
+  }
+}
+
 const REVIEW_DISMISSED_KEY = "climb.reviewDismissed";
 
 // The automatic review start (routine_starts id) whose "did not complete" prompt was dismissed (#94).

@@ -67,7 +67,7 @@ export default function History() {
 
       {dates.length === 0 && (
         <p className="muted">
-          Nothing logged in the last 8 weeks. <a href="#/log">Log a session</a> and it shows up here.
+          Nothing logged in the last 8 weeks. <a className="link" href="#/log">Log a session</a> and it shows up here.
         </p>
       )}
       {dates.map((date) => {

@@ -16,7 +16,8 @@ import Plan from "./pages/Plan";
 import Settings from "./pages/Settings";
 import Timer from "./pages/Timer";
 import Today from "./pages/Today";
-import { coachInMore } from "./prefs";
+import { localToday } from "./dates";
+import { coachInMore, setWelcomedOn } from "./prefs";
 import { clearSetupToken, isStandalone, markSetupDone, pendingSetupToken, setupDone, tokenFromInput } from "./setup";
 import { activeTabFor, tabsFor } from "./tabs";
 import { saveScroll, savedScroll } from "./viewState";
@@ -189,6 +190,7 @@ export default function App() {
         <Welcome
           onDone={() => {
             markSetupDone();
+            setWelcomedOn(localToday());
             setWelcome(false);
             location.hash = "#/today";
           }}
