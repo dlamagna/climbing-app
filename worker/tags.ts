@@ -14,6 +14,7 @@ export const SESSION_TAGS = [
   "technique",
   "projecting",
   "volume",
+  "endurance",
 ] as const;
 
 export type SessionTag = (typeof SESSION_TAGS)[number];
@@ -52,6 +53,7 @@ export const TAG_FINGER_WEIGHTS: Record<SessionTag, number> = {
   overhang: 1,
   projecting: 1,
   volume: 1,
+  endurance: 1,
   slab: 0.6,
   technique: 0.6,
   vertical: 0.6,

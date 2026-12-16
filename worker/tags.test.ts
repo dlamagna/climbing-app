@@ -28,7 +28,7 @@ describe("fingerWeight", () => {
     expect(fingerWeight("boulder", "slab")).toBe(0.6);
     expect(fingerWeight("boulder", "vertical")).toBe(0.6);
     expect(fingerWeight("boulder", "technique")).toBe(0.6);
-    for (const t of ["open-hand", "overhang", "projecting", "volume"]) expect(fingerWeight("boulder", t)).toBe(1);
+    for (const t of ["open-hand", "overhang", "projecting", "volume", "endurance"]) expect(fingerWeight("boulder", t)).toBe(1);
   });
 
   it("has a weight for every tag and every finger type", () => {
@@ -91,6 +91,7 @@ describe("parseTags / tagsColumn", () => {
 
   it("stores a deduplicated, ordered comma list, NULL when empty", () => {
     expect(tagsColumn(["volume", "crimpy", "crimpy"])).toBe("crimpy,volume");
+    expect(tagsColumn(["endurance", "crimpy"])).toBe("crimpy,endurance");
     expect(tagsColumn(["open-hand"])).toBe("open-hand");
     expect(tagsColumn([])).toBeNull();
     expect(tagsColumn(null)).toBeNull();

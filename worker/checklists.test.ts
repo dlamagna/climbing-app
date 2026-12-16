@@ -72,7 +72,7 @@ describe("trainingChecklist", () => {
         "- Duration (minutes), effort 1-10",
         "- Hardest send",
         "- What you worked on, how your fingers felt",
-        "- Optional: style tags (crimpy, open-hand, slab, vertical, overhang, board, technique, projecting, volume)",
+        "- Optional: style tags (crimpy, open-hand, slab, vertical, overhang, board, technique, projecting, volume, endurance)",
         "- Optional: indoor or outdoor? (boulder, board, lead, toprope only; indoor if not said)",
         "- Optional: which gym?",
         "- Nothing planned for Sun 18 Oct. Was this a planned session from another day?",
