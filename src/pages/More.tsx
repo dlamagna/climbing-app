@@ -20,6 +20,7 @@ const links = (coach: boolean) => [
 export default function More() {
   const coach = useCoachEnabled() === true;
   const triage = useApi<ConnectorStatus>("/coach/connector").data?.triage;
+  const waiting = useApi<{ count: number }>("/feedback/waiting").data?.count ?? 0;
   const feedbackSub = feedbackCopy(feedbackKind(coach, triage)).menu;
   return (
     <div className="page">
@@ -27,7 +28,10 @@ export default function More() {
       <nav className="menu">
         {(coach && coachInMore() ? [COACH_LINK, ...links(coach)] : links(coach)).map((l) => (
           <a key={l.href} href={l.href}>
-            <strong>{l.title}</strong>
+            <strong>
+              {l.title}
+              {l.href === "#/feedback" && waiting > 0 && <span className="tag status" aria-label={`${waiting} waiting for approval`}> {waiting}</span>}
+            </strong>
             <span className="muted small">{l.href === "#/feedback" ? feedbackSub : l.sub}</span>
           </a>
         ))}
