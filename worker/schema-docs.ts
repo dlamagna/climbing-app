@@ -169,7 +169,7 @@ export const COLUMN_DOCS: Record<string, Record<string, string>> = {
   app_feedback: {
     id: "row id",
     text: "the feedback as typed (private: never copied into the public repo)",
-    status: "'new' | 'filed' (became issue_number) | 'duplicate' (already covered by issue_number) | 'declined'",
+    status: "'new' | 'filed' (became issue_number) | 'duplicate' (already covered by issue_number) | 'declined' | 'waiting_approval' (sent from another instance, ignored by the review until approved) | 'approved'",
     priority: "'P0' | 'P1' | 'P2' picked in the app (the review files the issue with it); NULL = not picked, the review decides",
     issue_number: "GitHub issue it was filed as or is a duplicate of; NULL otherwise",
     issue_url: "that issue's link",
@@ -177,6 +177,8 @@ export const COLUMN_DOCS: Record<string, Record<string, string>> = {
     handled_at: "when Claude resolved it (UTC timestamp)",
     client_id: CLIENT_ID,
     created_at: CREATED_AT,
+    source_instance: "NULL = typed in this app; else the id of the instance it was sent from (e.g. u2), set by configuration",
+    source_name: "display name of that instance; NULL for this app's own items",
   },
   climber_notes: {
     id: "row id",

@@ -8,7 +8,7 @@ import { Card, Chips, Field, OverflowMenu, PageHeader } from "../components/ui";
 import { useCoachEnabled } from "../coachSwitch";
 import { dayLabel, localDateOf, localToday } from "../dates";
 import type { ConnectorStatus } from "../connector";
-import { feedbackCopy } from "../feedbackCopy";
+import { feedbackCopy, feedbackKind } from "../feedbackCopy";
 import { NO_FILTER, filterFeedback, highlightPieces, paginate } from "../feedbackFilter";
 import type { AppFeedback, FeedbackPriority } from "../types";
 
@@ -26,6 +26,8 @@ const statusLabels = (waiting: string): Record<AppFeedback["status"], string> =>
   filed: "filed",
   duplicate: "already planned",
   declined: "not filed",
+  waiting_approval: "waiting for approval",
+  approved: "approved",
 });
 
 export default function Feedback() {
@@ -33,7 +35,7 @@ export default function Feedback() {
   const { data, error, reload } = useApi<AppFeedback[]>("/feedback");
   const triage = useApi<ConnectorStatus>("/coach/connector").data?.triage;
   const coach = useCoachEnabled() === true;
-  const copy = feedbackCopy(coach && triage); // nothing triages while the coach is off
+  const copy = feedbackCopy(feedbackKind(coach, triage)); // nothing triages while the coach is off
   const PRIORITIES = copy.priorities;
   const STATUS = statusLabels(copy.waiting);
   const STATUS_FILTERS = (Object.keys(STATUS) as AppFeedback["status"][]).map((value) => ({ value, label: STATUS[value] }));
@@ -153,19 +155,23 @@ export default function Feedback() {
                     <p className="prewrap">
                       {highlightPieces(f.text, filter.query).map((p, i) => (p.match ? <mark key={i}>{p.text}</mark> : p.text))}
                     </p>
-                    <OverflowMenu
-                      label="Feedback options"
-                      items={[
-                        ...(f.status === "new" ? [{ label: "Edit", onSelect: () => setEditing({ id: f.id, text: f.text, priority: f.priority }) }] : []),
-                        { label: "Delete", danger: true, onSelect: () => remove(f.id) },
-                      ]}
-                    />
+                    {(f.can_edit || f.can_delete) && (
+                      <OverflowMenu
+                        label="Feedback options"
+                        items={[
+                          ...(f.can_edit ? [{ label: "Edit", onSelect: () => setEditing({ id: f.id, text: f.text, priority: f.priority }) }] : []),
+                          ...(f.can_delete ? [{ label: "Delete", danger: true, onSelect: () => remove(f.id) }] : []),
+                        ]}
+                      />
+                    )}
                   </div>
                 )}
                 <p className="muted small">
                   {dayLabel(localDateOf(f.created_at), today)} ·{" "}
+                  {!f.own && f.source_name && <>{f.source_name} · </>}
+                  {!f.own && !f.source_name && <>app owner · </>}
                   {f.priority && <span className="tag">{f.priority}</span>}{f.priority && " "}
-                  <span className={`tag status ${f.status === "new" ? "" : f.status === "declined" ? "skipped" : "done"}`}>{STATUS[f.status]}</span>
+                  <span className={`tag status ${f.status === "new" || f.status === "waiting_approval" ? "" : f.status === "declined" ? "skipped" : "done"}`}>{STATUS[f.status]}</span>
                   {f.issue_number !== null && (
                     <>
                       {" "}

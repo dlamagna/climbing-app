@@ -17,6 +17,7 @@ import { CLIMB_DAYS_AHEAD } from "./coachTopics";
 import { type GradedSession, gradeProgress, parseGrade } from "./grades";
 import { allColumns } from "./partial";
 import { type PlanRow, type PlanStatus, type SessionRow, adherence, planView, weekSummary } from "./plan";
+import type { FeedbackService } from "./sharedFeedback";
 import { type ReadinessCheckin, type ReadinessInjury, readiness } from "./readiness";
 import { type KnownGym, canonicalGym, normalizeGym } from "./gyms";
 import { SESSION_COLUMNS, outdoorColumn, updateSessionFields } from "./sessions";
@@ -35,6 +36,7 @@ export interface Env {
   GITHUB_ROADMAP_ISSUE?: string; // optional: number of the roadmap issue new issues are listed in
   DEPLOYED_COMMIT_EPOCH?: string; // set by CI on deploy: the deployed commit's time in unix seconds (#70)
   INSTANCE_ID?: string; // set on added instances only (#145)
+  FEEDBACK?: FeedbackService; // added instances only: the owner's feedback, through a service binding (#146)
   // Optional secrets: the API triggers of the coach review and issue worker routines, so the app can start
   // them (worker/routines.ts). Each URL is the one shown with its token at claude.ai/code/routines.
   COACH_REVIEW_FIRE_URL?: string;
