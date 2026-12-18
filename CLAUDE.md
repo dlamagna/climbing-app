@@ -22,6 +22,10 @@ Personal data includes anything read through `get_overview` or `query`, or from 
 - Never commit `.dev.vars`, `.tokens`, database exports or token values.
 - CI's `scan` job fails on committed secrets (gitleaks) and on any phrase from the `PERSONAL_DENYLIST` repo secret, checking files and every commit's message and author. To block a new personal phrase, add it to that secret (`gh secret set PERSONAL_DENYLIST`), never to a file in the repo. The check is a safety net, not a substitute for rereading.
 
+## Tests
+
+A change in behaviour comes with a test, and a bug fix with a test that failed before the fix (write it first, see it fail). If neither is practical, the PR says why. Kinds, as set up in CONTRIBUTING.md ("How the code is organised"): worker logic gets a unit test on in-memory SQLite; REST routes a request through the real worker with `testApp()` (`worker/testkit.ts`, see `worker/routes.test.ts`); MCP tools a call through `/mcp` (`worker/mcpTools.test.ts`, whose guard fails for a tool without a test); screens and flows a browser test in `e2e/`. Test data is made up (see above).
+
 ## Git
 
 - Claude sessions commit as `Claude <noreply@anthropic.com>` (they sign those commits, so GitHub shows them as Verified). Otherwise commit with the GitHub noreply address (`191261820+dlamagna@users.noreply.github.com`). Never a personal email.
