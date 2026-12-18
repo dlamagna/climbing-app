@@ -12,6 +12,8 @@ const state = join(here, ".state"); // local D1 file; git-ignored, wiped on ever
 const config = join(here, "wrangler.jsonc");
 const wrangler = join(here, "..", "node_modules", ".bin", "wrangler");
 
+// Both wrangler calls get this environment without any CLOUDFLARE_* variable (API token, account id), and run
+// with e2e/ as the working directory, so wrangler cannot pick up the repo root's config or .dev.vars.
 const env = { ...process.env, WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true", CI: "1" };
 for (const name of Object.keys(env)) if (name.startsWith("CLOUDFLARE_")) delete env[name];
 
@@ -22,13 +24,19 @@ writeFileSync(join(here, ".dev.vars"), `APP_TOKEN=${APP_TOKEN}\nMCP_TOKEN=${MCP_
 
 const migrate = spawnSync(wrangler, ["d1", "migrations", "apply", "DB", "--local", "--config", config, "--persist-to", state], {
   env,
+  cwd: here,
   stdio: "inherit",
 });
 if (migrate.status !== 0) process.exit(migrate.status ?? 1);
 
 const dev = spawn(wrangler, ["dev", "--local", "--config", config, "--persist-to", state, "--ip", "127.0.0.1", "--port", String(PORT)], {
   env,
+  cwd: here,
   stdio: "inherit",
 });
+dev.on("error", (error) => {
+  console.error(`Could not start wrangler dev: ${error.message}`);
+  process.exit(1);
+});
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => dev.kill(signal));
-dev.on("exit", (code) => process.exit(code ?? 0));
+dev.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));

@@ -47,7 +47,11 @@ test("saves the morning check-in", async ({ page }) => {
 });
 
 test("runs the hangboard timer and saves the run", async ({ page }) => {
+  // A fake, paused clock: the run only moves when the test advances it, so Pause is reachable however slow the machine is.
+  const start = new Date("2026-06-15T08:00:00Z");
+  await page.clock.install({ time: start });
   await page.goto("/#/timer");
+  await page.clock.pauseAt(new Date(start.getTime() + 1000));
   await page.getByRole("radio", { name: "+ Custom" }).click();
 
   // A one-second run: no get-ready time, one hang of one second, no rest.
@@ -66,7 +70,8 @@ test("runs the hangboard timer and saves the run", async ({ page }) => {
   await expect(page.getByText("Paused")).toBeVisible();
   await page.getByRole("button", { name: "Resume" }).click();
 
-  // The run ends by itself after the one-second hang.
+  // Let the one-second hang run out.
+  await page.clock.runFor(1500);
   await expect(page.getByRole("heading", { name: "Done" })).toBeVisible();
   await expect(page.getByText(/Saved to your log as a \d+ min hangboard session/)).toBeVisible();
   await page.getByRole("button", { name: "Save and close" }).click();

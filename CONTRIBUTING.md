@@ -50,7 +50,9 @@ npm run build:demo  # the public demo must keep building
 npm run test:e2e    # browser tests (e2e/): builds, then runs the app on a local worker with an empty database
 ```
 
-The browser tests need Chromium once: `npx playwright install chromium`. They use their own worker config
+The browser tests need Chromium once: `npx playwright install chromium` (on a fresh Linux machine,
+`npx playwright install --with-deps chromium` also installs the system libraries it needs). The test
+server script is POSIX only (macOS, Linux). They use their own worker config
 (`e2e/wrangler.jsonc`) and throwaway tokens, always `--local`, so they never read your `.dev.vars` or touch a
 deployed database.
 
