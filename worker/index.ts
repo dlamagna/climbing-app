@@ -524,7 +524,7 @@ api.get("/feedback/waiting", async (c) => c.json({ count: isOwnerInstance(c.env)
 // The owner's decision on another instance's item: { decision: "approve" | "reject" | "priority", priority? }.
 api.post("/feedback/:id/review", async (c) => {
   if (!isOwnerInstance(c.env)) throw new BadRequest("Only the app's owner can approve feedback");
-  await reviewFeedback(c.env.DB, Number(c.req.param("id")), await c.req.json());
+  await reviewFeedback(c.env.DB, Number(c.req.param("id")), await c.req.json<any>());
   return c.json({ ok: true });
 });
 api.post("/feedback", async (c) => {
