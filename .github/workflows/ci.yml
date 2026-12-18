@@ -34,6 +34,35 @@ jobs:
       - run: npm run build # typechecks the app and the worker, then builds dist/
       - run: npm run build:demo # the public demo (demo/), so it never falls behind the app
 
+  # Browser tests (e2e/): the built app on a local worker with an empty local database, driven in Chromium.
+  # Everything is local: no Cloudflare secrets or variables are set on this job, and e2e/serve.mjs passes --local
+  # to every wrangler call with its own config (e2e/wrangler.jsonc, no remote bindings). The tokens it uses are
+  # throwaway constants for a server that lives for this run only. Make this a required check in the ruleset.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e # builds dist/, starts the local worker, runs the tests
+
+      # Only when something failed: the HTML report and the traces (screenshots, steps, network).
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
   # The repo is public: fail on committed secrets or on the owner's personal details.
   scan:
     runs-on: ubuntu-latest
@@ -78,7 +107,7 @@ jobs:
           exit $found
 
   deploy:
-    needs: [build, scan]
+    needs: [build, scan, e2e]
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -167,7 +196,7 @@ jobs:
   # "GitHub Actions" (Settings -> Pages). Runs on the upstream repo; in a copy, set the repository variable
   # DEMO_PAGES to true to publish your own.
   demo:
-    needs: [build, scan]
+    needs: [build, scan, e2e]
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
