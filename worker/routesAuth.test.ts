@@ -65,6 +65,8 @@ const ROUTES: Route[] = [
   ["POST", "/feedback", { text: "An idea" }],
   ["PUT", "/feedback/1", { text: "A better idea" }],
   ["DELETE", "/feedback/1"],
+  ["GET", "/feedback/waiting"],
+  ["POST", "/feedback/1/review", { decision: "reject" }],
   ["GET", "/benchmarks"],
   ["POST", "/benchmarks", { date: "2031-03-10", name: "Test", value: 1 }],
   ["DELETE", "/benchmarks/1"],

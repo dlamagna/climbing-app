@@ -217,6 +217,32 @@ describe("climbing days", () => {
   });
 });
 
+describe("app feedback waiting for the owner's approval", () => {
+  const add = (text: string) =>
+    t.sqlite.exec(`INSERT INTO app_feedback (text, status, source_instance, source_name) VALUES ('${text}', 'waiting_approval', 'u2', 'Sample User')`);
+
+  it("counts the waiting items, approves with the shown text and rejects another", async () => {
+    add("Test idea one");
+    add("Test idea two");
+    expect((await t.send("GET", "/api/feedback/waiting")).body).toEqual({ count: 2 });
+    const ok = await t.send("POST", "/api/feedback/1/review", { body: { decision: "approve", text: "Test idea one" } });
+    expect([ok.status, ok.body]).toEqual([200, { ok: true }]);
+    expect((await t.send("POST", "/api/feedback/2/review", { body: { decision: "reject" } })).status).toBe(200);
+    expect(t.rows("SELECT status FROM app_feedback ORDER BY id")).toEqual([{ status: "approved" }, { status: "rejected" }]);
+    expect((await t.send("GET", "/api/feedback/waiting")).body).toEqual({ count: 0 });
+  });
+
+  it("rejects a bad decision, a changed text and an unknown id, and changes nothing", async () => {
+    add("Test idea one");
+    for (const body of [{}, { decision: "maybe" }, { decision: "approve" }, { decision: "priority" }]) {
+      expect((await t.send("POST", "/api/feedback/1/review", { body })).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await t.send("POST", "/api/feedback/1/review", { body: { decision: "approve", text: "Edited since" } })).status).toBeGreaterThanOrEqual(400);
+    expect((await t.send("POST", "/api/feedback/999/review", { body: { decision: "reject" } })).status).toBe(404);
+    expect(t.rows("SELECT status FROM app_feedback")).toEqual([{ status: "waiting_approval" }]);
+  });
+});
+
 describe("app feedback (the owner's copy)", () => {
   it("POST stores it, GET lists it, PUT edits it while it is new, DELETE removes it", async () => {
     const r = await t.send("POST", "/api/feedback", { body: { text: "Test idea", priority: "P2" } });
