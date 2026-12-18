@@ -297,7 +297,11 @@ describe("#145 export and remove", () => {
 
   it("#145 removes only after an export and a typed confirmation", async () => {
     expect(await cli(["remove", "u2"], { ask: async () => "u2" })).toBe(0);
-    expect(changing()).toEqual(["d1 export", "delete", "d1 delete"]);
+    expect(changing()).toEqual(["d1 export", "d1 execute", "delete", "d1 delete"]);
+    // #146: the owner's database (no --config), only that instance's feedback.
+    const clear = calls.find((c) => c.args[1] === "execute").args;
+    expect(clear).not.toContain("--config");
+    expect(clear[clear.indexOf("--command") + 1]).toBe("DELETE FROM app_feedback WHERE source_instance = 'u2'");
     expect(calls.find((c) => c.args[0] === "delete").args).toContain("climbing-app-u2");
     expect(databases.map((d) => d.name)).toEqual(["climbing"]);
     expect(existsSync(join(root, ".instances/u2.tokens"))).toBe(false);
@@ -313,6 +317,7 @@ describe("#145 export and remove", () => {
     }
     expect(await cli(["remove", "u2", "--confirm", "u3"])).toBe(1);
     expect(commands()).not.toContain("delete");
+    expect(commands()).not.toContain("d1 execute");
     expect(databases).toHaveLength(2);
   });
 

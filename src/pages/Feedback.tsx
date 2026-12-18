@@ -8,7 +8,7 @@ import { Card, Chips, Field, OverflowMenu, PageHeader } from "../components/ui";
 import { useCoachEnabled } from "../coachSwitch";
 import { dayLabel, localDateOf, localToday } from "../dates";
 import type { ConnectorStatus } from "../connector";
-import { feedbackCopy } from "../feedbackCopy";
+import { feedbackCopy, feedbackKind } from "../feedbackCopy";
 import { NO_FILTER, filterFeedback, highlightPieces, paginate } from "../feedbackFilter";
 import type { AppFeedback, FeedbackPriority } from "../types";
 
@@ -35,7 +35,7 @@ export default function Feedback() {
   const { data, error, reload } = useApi<AppFeedback[]>("/feedback");
   const triage = useApi<ConnectorStatus>("/coach/connector").data?.triage;
   const coach = useCoachEnabled() === true;
-  const copy = feedbackCopy(coach && triage); // nothing triages while the coach is off
+  const copy = feedbackCopy(feedbackKind(coach, triage)); // nothing triages while the coach is off
   const PRIORITIES = copy.priorities;
   const STATUS = statusLabels(copy.waiting);
   const STATUS_FILTERS = (Object.keys(STATUS) as AppFeedback["status"][]).map((value) => ({ value, label: STATUS[value] }));

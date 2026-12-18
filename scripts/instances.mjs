@@ -258,6 +258,12 @@ async function remove(ctx, deps, id, confirmed) {
     confirmed ?? (await deps.ask(`This deletes the Worker ${worker} and the database ${database} for good. Type ${id} to go on: `));
   if (answer !== id) throw new Failure(`Not confirmed: nothing was deleted. The export is in ${file}.`);
 
+  // Its feedback lives in the owner's database (#146). Cleared first, so that a later instance with the same id
+  // cannot see or change it. The id was checked by checkId, so it holds only "u" and digits. No --config: the owner's.
+  ctx.wrangler("delete its feedback from the owner's database", [
+    "d1", "execute", "DB", "--remote", "--command", `DELETE FROM app_feedback WHERE source_instance = '${id}'`,
+  ]);
+
   // The Worker first: while the database exists, a second run can finish the job.
   const config = `${DIR}/${id}.wrangler.json`;
   try {
