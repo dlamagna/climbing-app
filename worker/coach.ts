@@ -371,7 +371,7 @@ const MAX_FEEDBACK = 2000;
 export interface FeedbackRow {
   id: number;
   text: string;
-  status: "new" | FeedbackOutcome | "waiting_approval" | "approved"; // the last two: sent from another instance (#146)
+  status: "new" | FeedbackOutcome | "waiting_approval" | "approved" | "rejected"; // the last three: sent from another instance (#146, #147)
   priority: Priority | null; // picked in the app (#68); null = left to the review
   source_instance: string | null; // #146: null = typed in this app
   source_name: string | null;
@@ -547,7 +547,8 @@ ${triage ? `7. App feedback (changes.new_feedback, typed by the climber in the a
    Not actionable, unclear or not about the app: resolve_feedback "declined" with a short reply (training
    information in it still counts as input for the plan). The repo is PUBLIC: write the issue in general
    terms, never quote the feedback, and leave out anything personal (training data, health, places, dates,
-   trips, names, devices). If report_issue isn't available, leave the feedback as it is and say so in the
+   trips, names, devices), and never who sent it or from which copy of the app (some items come from other users
+   and were approved by the owner). If report_issue isn't available, leave the feedback as it is and say so in the
    summary.
 
 ` : ""}${triage ? 8 : 7}. Finish with record_coach_run: outcome "updated" if you changed anything (plan, note, profile, questions${triage ? ",\n   feedback" : ""}), else "no_change"; a one or two line summary the climber reads in the app ("Moved Thursday's board session
@@ -724,7 +725,7 @@ export async function changesSince(
     ),
     all<QuestionRow>(db, "SELECT * FROM coach_questions WHERE closed_at IS NULL AND answered_at IS NOT NULL ORDER BY id"),
     all<QuestionRow>(db, "SELECT * FROM coach_questions WHERE closed_at IS NULL AND skipped_at IS NOT NULL ORDER BY id"),
-    all<ReviewChanges["new_feedback"][number]>(db, "SELECT id, text, priority, created_at FROM app_feedback WHERE status = 'new' ORDER BY id"),
+    all<ReviewChanges["new_feedback"][number]>(db, "SELECT id, text, priority, created_at FROM app_feedback WHERE status IN ('new', 'approved') ORDER BY id"),
     all<ClimberNote>(db, "SELECT id, text, created_at FROM climber_notes WHERE created_at >= ? ORDER BY id", s),
     db.prepare("SELECT COUNT(*) AS n FROM checkins WHERE updated_at >= ?").bind(s).first<{ n: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM benchmarks WHERE created_at >= ?").bind(s).first<{ n: number }>(),
@@ -748,12 +749,47 @@ export async function changesSince(
 export const FEEDBACK_COLUMNS =
   "id, text, status, priority, issue_number, issue_url, reply, handled_at, created_at, source_instance, source_name";
 
-// The app's feedback list, newest first. Other instances' items show here only once approved (#146).
+// The owner's feedback list: items waiting for approval first (#147), then newest first.
 export const listFeedback = (db: D1Database) =>
   all<FeedbackRow>(
     db,
-    `SELECT ${FEEDBACK_COLUMNS} FROM app_feedback WHERE source_instance IS NULL OR status = 'approved' ORDER BY id DESC LIMIT 50`,
+    `SELECT ${FEEDBACK_COLUMNS} FROM app_feedback ORDER BY (status = 'waiting_approval') DESC, id DESC LIMIT 50`,
   );
+
+export const countWaitingFeedback = async (db: D1Database): Promise<number> =>
+  (await db.prepare("SELECT COUNT(*) AS n FROM app_feedback WHERE status = 'waiting_approval'").first<{ n: number }>())?.n ?? 0;
+
+// The owner's decision on another instance's item (#147). approve / reject only from waiting_approval;
+// priority changes a waiting or approved item the review hasn't handled yet. The owner's own items have no source
+// and never need this.
+export async function reviewFeedback(db: D1Database, id: unknown, body: unknown) {
+  if (!Number.isInteger(id)) throw new BadRequest("id is required (integer)");
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (!["approve", "reject", "priority"].includes(b.decision as string)) throw new BadRequest("decision must be approve, reject or priority");
+  const hasPriority = "priority" in b;
+  const priority = hasPriority ? parseFeedbackPriority(b) : null;
+  if (b.decision === "priority" && !hasPriority) throw new BadRequest("priority is required");
+  const set: string[] = [];
+  const params: (string | number | null)[] = [];
+  let from = "('waiting_approval', 'approved')";
+  if (b.decision !== "priority") {
+    set.push("status = ?");
+    params.push(b.decision === "approve" ? "approved" : "rejected");
+    from = "('waiting_approval')";
+  }
+  if (hasPriority) {
+    set.push("priority = ?");
+    params.push(priority);
+  }
+  const row = await db
+    .prepare(`UPDATE app_feedback SET ${set.join(", ")} WHERE id = ? AND source_instance IS NOT NULL AND status IN ${from} RETURNING id`)
+    .bind(...params, id)
+    .first();
+  if (row) return;
+  if (await db.prepare("SELECT id FROM app_feedback WHERE id = ? AND source_instance IS NOT NULL").bind(id).first())
+    throw new BadRequest(b.decision === "priority" ? "That feedback has already been handled" : "That feedback is no longer waiting for approval");
+  throw new NotFound(`Feedback ${id} not found`);
+}
 
 // The climber's notes to the coach, newest first, for the app.
 export const listClimberNotes = (db: D1Database, limit = 20) =>
@@ -809,7 +845,7 @@ export async function resolveFeedback(db: D1Database, id: unknown, r: FeedbackRe
   if (!Number.isInteger(id)) throw new BadRequest("id is required (integer)");
   const row = await db
     .prepare(
-      "UPDATE app_feedback SET status = ?, issue_number = ?, issue_url = ?, reply = ?, handled_at = ? WHERE id = ? AND status <> 'waiting_approval' RETURNING id, status, issue_number, issue_url, reply",
+      "UPDATE app_feedback SET status = ?, issue_number = ?, issue_url = ?, reply = ?, handled_at = ? WHERE id = ? AND status IN ('new', 'approved') RETURNING id, status, issue_number, issue_url, reply",
     )
     .bind(r.status, r.issue_number, r.issue_url, r.reply, nowStamp(), id)
     .first();

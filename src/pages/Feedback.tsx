@@ -28,11 +28,13 @@ const statusLabels = (waiting: string): Record<AppFeedback["status"], string> =>
   declined: "not filed",
   waiting_approval: "waiting for approval",
   approved: "approved",
+  rejected: "rejected",
 });
 
 export default function Feedback() {
   const today = localToday();
   const { data, error, reload } = useApi<AppFeedback[]>("/feedback");
+  const { data: waiting, reload: reloadWaiting } = useApi<{ count: number }>("/feedback/waiting");
   const triage = useApi<ConnectorStatus>("/coach/connector").data?.triage;
   const coach = useCoachEnabled() === true;
   const copy = feedbackCopy(feedbackKind(coach, triage)); // nothing triages while the coach is off
@@ -64,6 +66,17 @@ export default function Feedback() {
       alert((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  // The owner's decision on another user's item (#147).
+  async function review(id: number, body: { decision: "approve" | "reject" | "priority"; priority?: FeedbackPriority | null }) {
+    try {
+      savedToast(await send("POST", `/feedback/${id}/review`, body), body.decision === "reject" ? "Rejected" : "Saved");
+      reload();
+      reloadWaiting();
+    } catch (e) {
+      alert((e as Error).message);
     }
   }
 
@@ -111,6 +124,11 @@ export default function Feedback() {
         </div>
       </Card>
       {error && <p className="error">{error}</p>}
+      {waiting && waiting.count > 0 && (
+        <p className="muted small">
+          <strong>{waiting.count}</strong> from other users {waiting.count === 1 ? "is" : "are"} waiting for your approval. Approved items go to the review; rejected ones never leave this app.
+        </p>
+      )}
       {data && data.length > 0 && (
         <Card title="Sent">
           <div className="form">
@@ -166,12 +184,27 @@ export default function Feedback() {
                     )}
                   </div>
                 )}
+                {f.can_review && (
+                  <div className="form">
+                    <Chips clearable options={PRIORITIES} value={f.priority} onChange={(priority) => review(f.id, { decision: "priority", priority })} />
+                    {f.status === "waiting_approval" && (
+                      <div className="row">
+                        <button className="btn primary" onClick={() => review(f.id, { decision: "approve" })}>
+                          Approve
+                        </button>
+                        <button className="btn" onClick={() => review(f.id, { decision: "reject" })}>
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <p className="muted small">
                   {dayLabel(localDateOf(f.created_at), today)} ·{" "}
                   {!f.own && f.source_name && <>{f.source_name} · </>}
                   {!f.own && !f.source_name && <>app owner · </>}
                   {f.priority && <span className="tag">{f.priority}</span>}{f.priority && " "}
-                  <span className={`tag status ${f.status === "new" || f.status === "waiting_approval" ? "" : f.status === "declined" ? "skipped" : "done"}`}>{STATUS[f.status]}</span>
+                  <span className={`tag status ${f.status === "new" || f.status === "waiting_approval" ? "" : f.status === "declined" || f.status === "rejected" ? "skipped" : "done"}`}>{STATUS[f.status]}</span>
                   {f.issue_number !== null && (
                     <>
                       {" "}

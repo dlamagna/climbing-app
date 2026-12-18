@@ -69,3 +69,13 @@ describe("#146 /api/feedback on an added instance", () => {
     expect(anon.status).toBe(401);
   });
 });
+
+describe("#147 approval is the owner's only", () => {
+  it("#147 an added instance can't approve, and sees no waiting count, without touching its database", async () => {
+    const { calls, env } = setup();
+    const res = await req(env, "POST", "/api/feedback/7/review", { decision: "approve" });
+    expect(res.status).toBe(400);
+    expect(await (await req(env, "GET", "/api/feedback/waiting")).json()).toEqual({ count: 0 });
+    expect(calls).toEqual([]);
+  });
+});

@@ -169,7 +169,7 @@ export const COLUMN_DOCS: Record<string, Record<string, string>> = {
   app_feedback: {
     id: "row id",
     text: "the feedback as typed (private: never copied into the public repo)",
-    status: "'new' | 'filed' (became issue_number) | 'duplicate' (already covered by issue_number) | 'declined' | 'waiting_approval' (sent from another instance, ignored by the review until approved) | 'approved'",
+    status: "'new' | 'filed' (became issue_number) | 'duplicate' (already covered by issue_number) | 'declined' | 'waiting_approval' (sent from another instance, ignored by the review until the owner approves it) | 'approved' (owner approved it; the review handles it like a new item) | 'rejected' (owner rejected it; never reviewed or filed)",
     priority: "'P0' | 'P1' | 'P2' picked in the app (the review files the issue with it); NULL = not picked, the review decides",
     issue_number: "GitHub issue it was filed as or is a duplicate of; NULL otherwise",
     issue_url: "that issue's link",
