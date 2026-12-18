@@ -1,0 +1,128 @@
+// Test helper: runs the real worker (worker/index.ts) against an in-memory SQLite with every migration applied,
+// standing in for D1. Used by the route tests; not part of the deployed bundle (excluded from worker/tsconfig.json).
+// Made-up data only.
+import { timingSafeEqual } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { vi } from "vitest";
+import app from "./index";
+
+export const APP_TOKEN = "a".repeat(32);
+export const MCP_TOKEN = "m".repeat(32);
+export const ORIGIN = "https://climb.example";
+const MIGRATIONS = join(import.meta.dirname, "..", "migrations");
+
+// Node's WebCrypto has no timingSafeEqual (the Workers runtime does); call this in beforeAll.
+export function polyfillTimingSafeEqual() {
+  const subtle = crypto.subtle as SubtleCrypto & { timingSafeEqual?: (a: ArrayBufferView, b: ArrayBufferView) => boolean };
+  if (!subtle.timingSafeEqual) subtle.timingSafeEqual = (a, b) => timingSafeEqual(a, b);
+}
+
+const bindable = (v: unknown): SQLInputValue => (v === undefined ? null : typeof v === "boolean" ? Number(v) : (v as SQLInputValue));
+const reads = (sql: string) => /^\s*(select|with|pragma)\b/i.test(sql) || /\breturning\b/i.test(sql);
+
+// A D1Database look-alike over node:sqlite: prepare/bind with all, first, run and raw, and an all-or-nothing batch.
+export function d1Over(db: DatabaseSync): D1Database {
+  const stmt = (sql: string, params: SQLInputValue[] = []) => {
+    const exec = () => {
+      try {
+        if (reads(sql)) return { results: db.prepare(sql).all(...params) as Record<string, unknown>[], meta: { changes: 0 } };
+        const r = db.prepare(sql).run(...params);
+        return { results: [] as Record<string, unknown>[], meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
+      } catch (e) {
+        throw new Error(`D1_ERROR: ${(e as Error).message}`);
+      }
+    };
+    return {
+      sql,
+      bind: (...p: unknown[]) => stmt(sql, p.map(bindable)),
+      all: async () => ({ success: true, ...exec() }),
+      run: async () => ({ success: true, ...exec() }),
+      first: async (column?: string) => {
+        const row = exec().results[0] ?? null;
+        return column && row ? row[column] : row;
+      },
+      raw: async () => exec().results.map((r) => Object.values(r)),
+      exec,
+    };
+  };
+  type Stmt = ReturnType<typeof stmt>;
+  return {
+    prepare: (sql: string) => stmt(sql),
+    batch: async (stmts: Stmt[]) => {
+      db.exec("BEGIN");
+      try {
+        const out = stmts.map((s) => ({ success: true, ...s.exec() }));
+        db.exec("COMMIT");
+        return out;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
+  } as unknown as D1Database;
+}
+
+export function migratedSqlite(): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA foreign_keys = ON"); // D1 enforces them too
+  for (const f of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) db.exec(readFileSync(join(MIGRATIONS, f), "utf8"));
+  return db;
+}
+
+export interface Reply {
+  status: number;
+  body: any;
+  res: Response;
+}
+
+export interface TestApp {
+  sqlite: DatabaseSync;
+  env: Record<string, unknown>;
+  /** Requests the worker tried to send out (the routine trigger). fetch is stubbed, so a test never reaches the network. */
+  outbound: { url: string; init?: RequestInit }[];
+  /** A request to the worker. Default token is APP_TOKEN; pass null for none. A body that is not a string is sent as JSON. */
+  send(method: string, path: string, opts?: { body?: unknown; token?: string | null; key?: string; headers?: Record<string, string> }): Promise<Reply>;
+  /** Rows of a query, straight from the database. */
+  rows(sql: string, ...params: unknown[]): Record<string, unknown>[];
+  count(table: string): number;
+}
+
+export function testApp(extraEnv: Record<string, unknown> = {}): TestApp {
+  const sqlite = migratedSqlite();
+  const outbound: { url: string; init?: RequestInit }[] = [];
+  vi.stubGlobal("fetch", async (url: unknown, init?: RequestInit) => {
+    outbound.push({ url: String(url), init });
+    return new Response(JSON.stringify({ claude_code_session_url: "https://claude.example/session/abc" }), { status: 200 });
+  });
+  const env: Record<string, unknown> = { DB: d1Over(sqlite), APP_TOKEN, MCP_TOKEN, ...extraEnv };
+  const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} } as unknown as ExecutionContext;
+  return {
+    sqlite,
+    env,
+    outbound,
+    async send(method, path, opts = {}) {
+      const { body, token = APP_TOKEN, key, headers = {} } = opts;
+      const h: Record<string, string> = { ...headers };
+      if (token) h.Authorization = `Bearer ${token}`;
+      if (key) h["Idempotency-Key"] = key;
+      if (body !== undefined) h["Content-Type"] = "application/json";
+      const res = await app.fetch(
+        new Request(ORIGIN + path, { method, headers: h, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) }),
+        env as never,
+        ctx,
+      );
+      const text = await res.clone().text();
+      let parsed: any = text;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        /* not JSON: csv or plain text */
+      }
+      return { status: res.status, body: parsed, res };
+    },
+    rows: (sql, ...params) => sqlite.prepare(sql).all(...params.map(bindable)) as Record<string, unknown>[],
+    count: (table) => Number((sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n),
+  };
+}
