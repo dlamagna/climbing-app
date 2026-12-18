@@ -69,6 +69,22 @@ deployed database.
 - **Tests sit next to the code** as `*.test.ts` and run under Node with vitest. SQL is tested against an
   in-memory SQLite with every migration applied (see `worker/partial.test.ts`). Pure functions are preferred
   so they can be tested without the Workers runtime.
+- **Every change in behaviour comes with a test, and a bug fix with a test that failed before the fix.**
+  Write the test first (or stash the fix) and check it fails for the right reason. If a test isn't practical,
+  say why in the PR. Which kind to write:
+  - *Worker logic* (validation, SQL, load, readiness): a unit test next to the module, on in-memory SQLite
+    with every migration applied (`worker/partial.test.ts` shows the pattern).
+  - *REST API routes*: a request through the real worker with `testApp()` from `worker/testkit.ts`. Cover a
+    success case, a rejection that writes nothing, a missing or wrong token, and an `Idempotency-Key` replay
+    (see `worker/routes.test.ts`). A new route also needs a line in `worker/routesAuth.test.ts`; a test fails
+    without it.
+  - *MCP tools*: a call through `/mcp` with the same helper (see `worker/mcpTools.test.ts`). A newly
+    registered tool without a test fails the coverage guard there.
+  - *Screens and flows* (forms, buttons, navigation): a browser test in `e2e/` (`npm run test:e2e`). Keep
+    these few and stable, with no fixed sleeps. Logic that only lives in a component should move into a
+    plain function with a unit test where it can.
+  - CI prints per-file coverage (`npm run test:coverage`); it reports only, but a file you changed shouldn't
+    be a gap.
 - **The demo** (`demo/`) runs the same worker code in the browser on sql.js. If you add a table, an API
   route or an MCP tool, check the demo still works with `npm run demo`.
 
@@ -106,7 +122,7 @@ or deployment URLs, not even lightly edited.
 2. Keep the PR to one change. Unrelated fixes go in their own PR.
 3. Write commit messages and the PR title as `area: what changes`, in the imperative, for example
    `timer: keep the screen awake during rest` or `docs: explain token rotation`.
-4. Fill in the PR template: what changes, why, and how you tested it. Add a screenshot for UI changes.
+4. Fill in the PR template: what changes, why, and how you tested it (the test you added, or why there isn't one). Add a screenshot for UI changes.
 5. CI (`build` and `scan`) must pass. The maintainer reviews, then squash-merges.
 
 Merging to `main` deploys the upstream maintainer's own copy, so the bar for `main` is "safe to run in
