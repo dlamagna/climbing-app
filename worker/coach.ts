@@ -759,36 +759,45 @@ export const listFeedback = (db: D1Database) =>
 export const countWaitingFeedback = async (db: D1Database): Promise<number> =>
   (await db.prepare("SELECT COUNT(*) AS n FROM app_feedback WHERE status = 'waiting_approval'").first<{ n: number }>())?.n ?? 0;
 
-// The owner's decision on another instance's item (#147). approve / reject only from waiting_approval;
-// priority changes a waiting or approved item the review hasn't handled yet. The owner's own items have no source
-// and never need this.
+// The owner's decision on another instance's item (#147). The sender can edit an item while it waits, so approve
+// carries the text the owner read and only matches that text. approve / reject work only from waiting_approval;
+// "priority" changes an approved item the review hasn't handled yet. The owner's own items have no source and
+// never need this.
 export async function reviewFeedback(db: D1Database, id: unknown, body: unknown) {
   if (!Number.isInteger(id)) throw new BadRequest("id is required (integer)");
   const b = (body ?? {}) as Record<string, unknown>;
-  if (!["approve", "reject", "priority"].includes(b.decision as string)) throw new BadRequest("decision must be approve, reject or priority");
+  const decision = b.decision;
+  if (decision !== "approve" && decision !== "reject" && decision !== "priority") throw new BadRequest("decision must be approve, reject or priority");
   const hasPriority = "priority" in b;
   const priority = hasPriority ? parseFeedbackPriority(b) : null;
-  if (b.decision === "priority" && !hasPriority) throw new BadRequest("priority is required");
+  if (decision === "priority" && !hasPriority) throw new BadRequest("priority is required");
   const set: string[] = [];
   const params: (string | number | null)[] = [];
-  let from = "('waiting_approval', 'approved')";
-  if (b.decision !== "priority") {
+  let guard = "status = 'approved'";
+  if (decision !== "priority") {
     set.push("status = ?");
-    params.push(b.decision === "approve" ? "approved" : "rejected");
-    from = "('waiting_approval')";
+    params.push(decision === "approve" ? "approved" : "rejected");
+    guard = "status = 'waiting_approval'";
   }
   if (hasPriority) {
     set.push("priority = ?");
     params.push(priority);
   }
+  const where: (string | number)[] = [id as number];
+  if (decision === "approve") {
+    if (typeof b.text !== "string") throw new BadRequest("text is required: the text you are approving");
+    guard += " AND text = ?";
+    where.push(b.text);
+  }
   const row = await db
-    .prepare(`UPDATE app_feedback SET ${set.join(", ")} WHERE id = ? AND source_instance IS NOT NULL AND status IN ${from} RETURNING id`)
-    .bind(...params, id)
+    .prepare(`UPDATE app_feedback SET ${set.join(", ")} WHERE id = ? AND source_instance IS NOT NULL AND ${guard} RETURNING id`)
+    .bind(...params, ...where)
     .first();
   if (row) return;
-  if (await db.prepare("SELECT id FROM app_feedback WHERE id = ? AND source_instance IS NOT NULL").bind(id).first())
-    throw new BadRequest(b.decision === "priority" ? "That feedback has already been handled" : "That feedback is no longer waiting for approval");
-  throw new NotFound(`Feedback ${id} not found`);
+  const current = await db.prepare("SELECT status, text FROM app_feedback WHERE id = ? AND source_instance IS NOT NULL").bind(id).first<{ status: string; text: string }>();
+  if (!current) throw new NotFound(`Feedback ${id} not found`);
+  if (decision === "approve" && current.status === "waiting_approval") throw new BadRequest("This feedback changed since you loaded it. Reload and read it again.");
+  throw new BadRequest(decision === "priority" ? "Only approved feedback that hasn't been handled yet can change priority" : "That feedback is no longer waiting for approval");
 }
 
 // The climber's notes to the coach, newest first, for the app.
@@ -837,7 +846,7 @@ export async function editFeedback(db: D1Database, id: unknown, body: unknown) {
 
 export async function deleteFeedback(db: D1Database, id: unknown) {
   if (!Number.isInteger(id)) throw new BadRequest("id is required (integer)");
-  const row = await db.prepare("DELETE FROM app_feedback WHERE id = ? AND source_instance IS NULL RETURNING id").bind(id).first();
+  const row = await db.prepare("DELETE FROM app_feedback WHERE id = ? AND (source_instance IS NULL OR status = 'rejected') RETURNING id").bind(id).first();
   if (!row) throw new NotFound(`Feedback ${id} not found`);
 }
 

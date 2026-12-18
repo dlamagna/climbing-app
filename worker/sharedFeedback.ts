@@ -16,7 +16,7 @@ export interface FeedbackSource {
 // What the app may do with a row is decided here, so the app needs no rules of its own.
 export type SharedFeedbackRow = FeedbackRow & { own: boolean; can_edit: boolean; can_delete: boolean; can_review: boolean };
 
-export type BridgeResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 404; message: string };
+export type BridgeResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404; message: string };
 
 // The whole surface of the binding.
 export interface FeedbackService {
@@ -63,7 +63,8 @@ export const ownerRows = (rows: FeedbackRow[]): SharedFeedbackRow[] =>
     const own = r.source_instance === null;
     // can_review (#147): another instance's item, waiting or approved and not yet handled by the review.
     const review = !own && (r.status === WAITING_APPROVAL || r.status === "approved");
-    return { ...r, own, can_edit: own && r.status === "new", can_delete: own, can_review: review };
+    // The owner can also delete a rejected item, so its text doesn't stay in the database.
+    return { ...r, own, can_edit: own && r.status === "new", can_delete: own || r.status === "rejected", can_review: review };
   });
 
 // Stored as waiting for approval. The client key (an offline replay returns the first row) is namespaced by

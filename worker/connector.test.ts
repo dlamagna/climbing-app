@@ -194,3 +194,37 @@ describe("#148 triage tools and prompts", () => {
     for (const text of texts) expect(text).not.toMatch(/report_issue|list_issues|resolve_feedback|GitHub issue \(|triage/i);
   });
 });
+
+describe("#147 the connector never reads unapproved feedback", () => {
+  const SECRET_TEXT = "Unapproved sample text";
+  beforeEach(() => {
+    const ins = sqlite.prepare("INSERT INTO app_feedback (text, status, source_instance, source_name) VALUES (?, ?, 'u2', 'Sample User')");
+    ins.run(SECRET_TEXT + " waiting", "waiting_approval");
+    ins.run(SECRET_TEXT + " rejected", "rejected");
+  });
+
+  it("#147 query refuses app_feedback however it is written", async () => {
+    const sqls = [
+      "SELECT text, source_name FROM app_feedback",
+      "select * from APP_FEEDBACK",
+      'SELECT * FROM "app_feedback"',
+      "SELECT * FROM [app_feedback]",
+      "SELECT * FROM `app_feedback`",
+      "SELECT * FROM main.app_feedback",
+      "WITH x AS (SELECT * FROM app_feedback) SELECT * FROM x",
+    ];
+    for (const sql of sqls) {
+      const out = await call("query", { sql });
+      expect(JSON.stringify(out), sql).not.toContain(SECRET_TEXT);
+      expect(JSON.stringify(out), sql).not.toContain("Sample User");
+      expect(JSON.stringify(out), sql).toMatch(/can't be queried/);
+    }
+  });
+
+  it("#147 get_schema leaves the table out, and the review payload holds neither item", async () => {
+    expect(JSON.stringify(await call("get_schema"))).not.toContain("app_feedback");
+    const review = JSON.stringify(await call("start_daily_review"));
+    expect(review).not.toContain(SECRET_TEXT);
+    expect(review).not.toContain("Sample User");
+  });
+});

@@ -43,6 +43,8 @@ export default function Feedback() {
   const STATUS_FILTERS = (Object.keys(STATUS) as AppFeedback["status"][]).map((value) => ({ value, label: STATUS[value] }));
   const [text, setText] = useState("");
   const [priority, setPriority] = useState<FeedbackPriority | null>(null);
+  // The priority the owner picks for an item that is still waiting; sent with Approve (#147).
+  const [picked, setPicked] = useState<Record<number, FeedbackPriority | null>>({});
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ id: number; text: string; priority: FeedbackPriority | null } | null>(null);
   const [filter, setFilter] = usePageState("feedback.filter", NO_FILTER);
@@ -70,13 +72,15 @@ export default function Feedback() {
   }
 
   // The owner's decision on another user's item (#147).
-  async function review(id: number, body: { decision: "approve" | "reject" | "priority"; priority?: FeedbackPriority | null }) {
+  async function review(id: number, body: { decision: "approve" | "reject" | "priority"; priority?: FeedbackPriority | null; text?: string }) {
     try {
       savedToast(await send("POST", `/feedback/${id}/review`, body), body.decision === "reject" ? "Rejected" : "Saved");
       reload();
       reloadWaiting();
     } catch (e) {
       alert((e as Error).message);
+      reload(); // the item may have changed
+      reloadWaiting();
     }
   }
 
@@ -186,16 +190,23 @@ export default function Feedback() {
                 )}
                 {f.can_review && (
                   <div className="form">
-                    <Chips clearable options={PRIORITIES} value={f.priority} onChange={(priority) => review(f.id, { decision: "priority", priority })} />
-                    {f.status === "waiting_approval" && (
-                      <div className="row">
-                        <button className="btn primary" onClick={() => review(f.id, { decision: "approve" })}>
-                          Approve
-                        </button>
-                        <button className="btn" onClick={() => review(f.id, { decision: "reject" })}>
-                          Reject
-                        </button>
-                      </div>
+                    {f.status === "waiting_approval" ? (
+                      <>
+                        <Chips clearable options={PRIORITIES} value={f.id in picked ? picked[f.id] : f.priority} onChange={(p) => setPicked({ ...picked, [f.id]: p })} />
+                        <div className="row">
+                          <button
+                            className="btn primary"
+                            onClick={() => review(f.id, { decision: "approve", text: f.text, priority: f.id in picked ? picked[f.id] : f.priority })}
+                          >
+                            Approve
+                          </button>
+                          <button className="btn" onClick={() => review(f.id, { decision: "reject" })}>
+                            Reject
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <Chips clearable options={PRIORITIES} value={f.priority} onChange={(priority) => review(f.id, { decision: "priority", priority })} />
                     )}
                   </div>
                 )}

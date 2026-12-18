@@ -25,7 +25,7 @@ import { parseExpectedBenchmarks, sessionBenchmarkWrites } from "./benchmarks";
 import { addClimberNote, addFeedback, answerQuestion, coachActivity, countWaitingFeedback, deleteFeedback, editFeedback, listClimberNotes, listFeedback, reviewFeedback, setClimbingDays } from "./coach";
 import { COACH_OFF_MESSAGE, coachEnabled, setCoachEnabled } from "./coachSwitch";
 import { connectorUrl, connectorUsed } from "./connector";
-import { BadRequest, NotFound } from "./errors";
+import { BadRequest, Forbidden, NotFound } from "./errors";
 import { withIssueStatus } from "./github";
 import { isOwnerInstance } from "./instance";
 import { feedbackService, ownerRows, unwrap } from "./sharedFeedback";
@@ -523,7 +523,7 @@ api.get("/feedback", async (c) =>
 api.get("/feedback/waiting", async (c) => c.json({ count: isOwnerInstance(c.env) ? await countWaitingFeedback(c.env.DB) : 0 }));
 // The owner's decision on another instance's item: { decision: "approve" | "reject" | "priority", priority? }.
 api.post("/feedback/:id/review", async (c) => {
-  if (!isOwnerInstance(c.env)) throw new BadRequest("Only the app's owner can approve feedback");
+  if (!isOwnerInstance(c.env)) throw new Forbidden("Only the app's owner can approve feedback");
   await reviewFeedback(c.env.DB, Number(c.req.param("id")), await c.req.json<any>());
   return c.json({ ok: true });
 });

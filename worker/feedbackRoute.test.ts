@@ -1,6 +1,9 @@
 // #146: /api/feedback on an added instance goes through the FEEDBACK binding (a fake here) and never to its own
 // database. Made-up data only.
 import { timingSafeEqual } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { beforeAll, describe, expect, it } from "vitest";
 import app from "./index";
 import type { BridgeResult, FeedbackService } from "./sharedFeedback";
@@ -74,8 +77,42 @@ describe("#147 approval is the owner's only", () => {
   it("#147 an added instance can't approve, and sees no waiting count, without touching its database", async () => {
     const { calls, env } = setup();
     const res = await req(env, "POST", "/api/feedback/7/review", { decision: "approve" });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(403);
     expect(await (await req(env, "GET", "/api/feedback/waiting")).json()).toEqual({ count: 0 });
     expect(calls).toEqual([]);
+  });
+});
+
+describe("#147 the owner's routes", () => {
+  function owner() {
+    const sqlite = new DatabaseSync(":memory:");
+    const dir = join(import.meta.dirname, "..", "migrations");
+    for (const f of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) sqlite.exec(readFileSync(join(dir, f), "utf8"));
+    const stmt = (sql: string, params: (string | number | null)[] = []) => ({
+      bind: (...p: (string | number | null)[]) => stmt(sql, p),
+      first: async () => (sqlite.prepare(sql).get(...params) as Record<string, unknown> | undefined) ?? null,
+      all: async () => ({ results: sqlite.prepare(sql).all(...params) }),
+      run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...params).changes) } }),
+    });
+    const DB = { prepare: (sql: string) => stmt(sql) };
+    const ins = sqlite.prepare("INSERT INTO app_feedback (text, status, source_instance, source_name) VALUES (?, 'waiting_approval', 'u2', 'Sample User')");
+    const id = Number(ins.run("Sample idea").lastInsertRowid);
+    ins.run("Another idea");
+    return { sqlite, id, env: { DB, APP_TOKEN: APP } };
+  }
+
+  it("#147 counts the waiting items, approves with the shown text and refuses without a token", async () => {
+    const { sqlite, id, env } = owner();
+    expect(await (await req(env, "GET", "/api/feedback/waiting")).json()).toEqual({ count: 2 });
+    const stale = await req(env, "POST", `/api/feedback/${id}/review`, { decision: "approve", text: "Old text" });
+    expect(stale.status).toBe(400);
+    const ok = await req(env, "POST", `/api/feedback/${id}/review`, { decision: "approve", text: "Sample idea", priority: "P1" });
+    expect(ok.status).toBe(200);
+    expect(sqlite.prepare("SELECT status, priority FROM app_feedback WHERE id = ?").get(id)).toEqual({ status: "approved", priority: "P1" });
+    expect(await (await req(env, "GET", "/api/feedback/waiting")).json()).toEqual({ count: 1 });
+    for (const [method, path] of [["GET", "/api/feedback/waiting"], ["POST", `/api/feedback/${id}/review`]]) {
+      const res = await app.fetch(new Request(ORIGIN + path, { method, body: method === "POST" ? "{}" : undefined }), env as never, ctx);
+      expect(res.status).toBe(401);
+    }
   });
 });
