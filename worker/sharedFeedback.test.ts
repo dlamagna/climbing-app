@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { changesSince, deleteFeedback, editFeedback, listFeedback, resolveFeedback } from "./coach";
+import { changesSince, countWaitingFeedback, deleteFeedback, editFeedback, listFeedback, resolveFeedback, reviewFeedback, startReview } from "./coach";
 import { BadRequest, NotFound } from "./errors";
 import { FeedbackBridge } from "./feedbackBridge";
 import {
@@ -143,14 +143,17 @@ describe("#146 the owner's side", () => {
     expect(status(id)).toBe("waiting_approval");
   });
 
-  it("#146 the owner's own list leaves out waiting items, and the owner can't edit or delete another instance's", async () => {
+  it("#146 the owner's list shows every item (waiting first), and the owner can't edit or delete another instance's", async () => {
     const { id } = await bridgeAdd(db, U2, { text: "Waiting item" }, "a");
     const approved = (await bridgeAdd(db, U2, { text: "Approved item" }, "b")).id;
     sqlite.prepare("UPDATE app_feedback SET status = 'approved' WHERE id = ?").run(approved);
     const own = ownerItem("Owner item");
     const list = ownerRows(await listFeedback(db));
-    expect(list.map((r) => r.id).sort()).toEqual([own, approved].sort());
-    expect(list.find((r) => r.id === approved)).toMatchObject({ source_name: "User 2", can_edit: false, can_delete: false });
+    expect(list.map((r) => r.id).sort()).toEqual([own, approved, id].sort());
+    expect(list[0].id).toBe(id);
+    expect(list.find((r) => r.id === approved)).toMatchObject({ source_name: "User 2", can_edit: false, can_delete: false, can_review: true });
+    expect(list.find((r) => r.id === id)).toMatchObject({ can_review: true });
+    expect(list.find((r) => r.id === own)).toMatchObject({ can_review: false });
     expect(list.find((r) => r.id === own)).toMatchObject({ can_edit: true, can_delete: true });
     await expect(editFeedback(db, id, { text: "x" })).rejects.toBeInstanceOf(BadRequest);
     await expect(deleteFeedback(db, approved)).rejects.toBeInstanceOf(NotFound);
@@ -203,5 +206,132 @@ describe("#146 the binding", () => {
 
   it("#146 an instance without the binding says so instead of failing", () => {
     expect(() => feedbackService({})).toThrow(BadRequest);
+  });
+});
+
+describe("#147 owner approval", () => {
+  const add = async (text: string, src = U2) => (await bridgeAdd(db, src, { text }, text)).id;
+  const resolution = { status: "declined" as const, issue_number: null, issue_url: null, reply: null };
+
+  it("#147 approve moves a waiting item to the review, and keeps or changes the priority", async () => {
+    const a = (await bridgeAdd(db, U2, { text: "Idea A", priority: "P2" }, "a")).id;
+    const b = await add("Idea B");
+    expect(await countWaitingFeedback(db)).toBe(2);
+    await reviewFeedback(db, a, { decision: "approve", text: "Idea A" });
+    await reviewFeedback(db, b, { decision: "approve", text: "Idea B", priority: "P1" });
+    expect(rows("SELECT id, status, priority FROM app_feedback ORDER BY id")).toEqual([
+      { id: a, status: "approved", priority: "P2" },
+      { id: b, status: "approved", priority: "P1" },
+    ]);
+    expect(await countWaitingFeedback(db)).toBe(0);
+    expect((await changesSince(db, null, "2026-05-10")).new_feedback.map((f) => f.id)).toEqual([a, b]);
+  });
+
+  it("#147 the priority can be changed on an approved item, not on a waiting, handled or rejected one", async () => {
+    const w = await add("Waiting");
+    await expect(reviewFeedback(db, w, { decision: "priority", priority: "P0" })).rejects.toBeInstanceOf(BadRequest);
+    await reviewFeedback(db, w, { decision: "approve", text: "Waiting" });
+    await reviewFeedback(db, w, { decision: "priority", priority: "P0" });
+    expect(rows("SELECT priority, status FROM app_feedback WHERE id = ?", w)).toEqual([{ priority: "P0", status: "approved" }]);
+    await resolveFeedback(db, w, resolution);
+    await expect(reviewFeedback(db, w, { decision: "priority", priority: "P1" })).rejects.toBeInstanceOf(BadRequest);
+    const r = await add("Rejected one");
+    await reviewFeedback(db, r, { decision: "reject" });
+    await expect(reviewFeedback(db, r, { decision: "priority", priority: "P1" })).rejects.toBeInstanceOf(BadRequest);
+    await expect(reviewFeedback(db, r, { decision: "approve", text: "Rejected one" })).rejects.toBeInstanceOf(BadRequest);
+  });
+
+  it("#147 approval is tied to the text the owner read: an edit between list and approve is refused", async () => {
+    const id = (await bridgeAdd(db, U2, { text: "Original text", priority: "P2" }, "k")).id;
+    const shown = (await listFeedback(db)).find((r) => r.id === id)!.text;
+    await bridgeEdit(db, U2, id, { text: "Changed after the owner looked", priority: "P0" });
+    await expect(reviewFeedback(db, id, { decision: "approve", text: shown, priority: "P1" })).rejects.toThrow(/changed/);
+    expect(rows("SELECT status, text FROM app_feedback WHERE id = ?", id)).toEqual([{ status: "waiting_approval", text: "Changed after the owner looked" }]);
+    expect((await changesSince(db, null, "2026-05-10")).new_feedback).toEqual([]);
+    await reviewFeedback(db, id, { decision: "approve", text: "Changed after the owner looked", priority: "P1" });
+    expect(rows("SELECT status, priority FROM app_feedback WHERE id = ?", id)).toEqual([{ status: "approved", priority: "P1" }]);
+    await expect(reviewFeedback(db, id, { decision: "approve" })).rejects.toBeInstanceOf(BadRequest); // text is required
+  });
+
+  it("#147 the owner can delete a rejected item, but not a waiting or approved one", async () => {
+    const rj = await add("Rejected");
+    const wt = await add("Waiting");
+    const ap = await add("Approved");
+    await reviewFeedback(db, rj, { decision: "reject" });
+    await reviewFeedback(db, ap, { decision: "approve", text: "Approved" });
+    const list = ownerRows(await listFeedback(db));
+    expect(list.find((r) => r.id === rj)).toMatchObject({ can_delete: true });
+    expect(list.find((r) => r.id === wt)).toMatchObject({ can_delete: false });
+    await deleteFeedback(db, rj);
+    expect(rows("SELECT id FROM app_feedback WHERE id = ?", rj)).toEqual([]);
+    await expect(deleteFeedback(db, wt)).rejects.toBeInstanceOf(NotFound);
+    await expect(deleteFeedback(db, ap)).rejects.toBeInstanceOf(NotFound);
+  });
+
+  it("#147 rejected and waiting items never reach a review, triage or resolve_feedback", async () => {
+    const waiting = await add("Waiting text");
+    const rejected = await add("Rejected text");
+    await reviewFeedback(db, rejected, { decision: "reject" });
+    const own = ownerItem("Owner text");
+    const review = await startReview(db, "2026-05-10");
+    const json = JSON.stringify(review);
+    expect(review.changes.new_feedback.map((f) => f.id)).toEqual([own]);
+    expect(json).not.toContain("Waiting text");
+    expect(json).not.toContain("Rejected text");
+    for (const id of [waiting, rejected]) {
+      await expect(resolveFeedback(db, id, resolution)).rejects.toBeInstanceOf(NotFound);
+    }
+    expect(status(waiting)).toBe("waiting_approval");
+    expect(status(rejected)).toBe("rejected");
+  });
+
+  it("#147 what the review sees of an approved item carries no sender", async () => {
+    await reviewFeedback(db, await add("Approved text"), { decision: "approve", text: "Approved text" });
+    const { new_feedback } = await changesSince(db, null, "2026-05-10");
+    expect(Object.keys(new_feedback[0]).sort()).toEqual(["created_at", "id", "priority", "text"]);
+    const json = JSON.stringify(await startReview(db, "2026-05-10"));
+    expect(json).not.toContain("User 2");
+    expect(json).not.toContain("u2");
+  });
+
+  it("#147 the owner's own items need no approval and can't be reviewed", async () => {
+    const own = ownerItem("Own");
+    expect((await changesSince(db, null, "2026-05-10")).new_feedback.map((f) => f.id)).toEqual([own]);
+    expect(await countWaitingFeedback(db)).toBe(0);
+    await expect(reviewFeedback(db, own, { decision: "reject" })).rejects.toBeInstanceOf(BadRequest);
+  });
+
+  it("#147 validates the decision, the id and the priority", async () => {
+    const id = await add("x");
+    await expect(reviewFeedback(db, id, { decision: "maybe" })).rejects.toBeInstanceOf(BadRequest);
+    await expect(reviewFeedback(db, id, { decision: "priority" })).rejects.toBeInstanceOf(BadRequest);
+    await expect(reviewFeedback(db, id, { decision: "approve", text: "x", priority: "P9" })).rejects.toBeInstanceOf(BadRequest);
+    await expect(reviewFeedback(db, "1", { decision: "approve" })).rejects.toBeInstanceOf(BadRequest);
+    await expect(reviewFeedback(db, 9999, { decision: "approve", text: "x" })).rejects.toBeInstanceOf(NotFound);
+    expect(status(id)).toBe("waiting_approval");
+  });
+
+  it("#147 the sender sees waiting, approved and rejected, and can edit only while waiting", async () => {
+    const w = await add("W");
+    const ap = await add("A");
+    const rj = await add("R");
+    await reviewFeedback(db, ap, { decision: "approve", text: "A" });
+    await reviewFeedback(db, rj, { decision: "reject" });
+    const list = await bridgeList(db, U2);
+    expect(list.map((r) => [r.id, r.status, r.can_edit, r.can_delete, r.can_review])).toEqual([
+      [rj, "rejected", false, false, false],
+      [ap, "approved", false, false, false],
+      [w, "waiting_approval", true, true, false],
+    ]);
+    for (const id of [ap, rj]) {
+      await expect(bridgeEdit(db, U2, id, { text: "changed" })).rejects.toBeInstanceOf(BadRequest);
+      await expect(bridgeRemove(db, U2, id)).rejects.toBeInstanceOf(BadRequest);
+    }
+  });
+
+  it("#147 other instances never see a rejected item", async () => {
+    const rj = await add("R");
+    await reviewFeedback(db, rj, { decision: "reject" });
+    expect((await bridgeList(db, U3)).map((r) => r.id)).toEqual([]);
   });
 });

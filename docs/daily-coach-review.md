@@ -162,7 +162,7 @@ health or life, and never quoting your feedback. Still, glance at what gets file
 - `coach_runs`: one row per run. `seen_through` is where the next run starts looking.
 - `coach_questions`: questions and answers. `topic` marks the ones the server creates: `week_days:<Monday>`
   for the weekly question and `climb_days:<date>` for *Plan my climbing days*.
-- `app_feedback`: feedback and what the review did with it.
+- `app_feedback`: feedback and what the review did with it. The connector's `query` and `get_schema` leave it out: other users' feedback reaches the review only through `start_daily_review`, after the owner approved it.
 - `plan.source`: `coach` or `app`, so the review only rewrites its own entries.
 - MCP tools in [`worker/mcp-coach.ts`](../worker/mcp-coach.ts); logic and the review instructions in
   [`worker/coach.ts`](../worker/coach.ts).

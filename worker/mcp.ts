@@ -205,6 +205,9 @@ function readOnlySql(sql: string): string {
   }
   // Tables starting with "_" hold secrets (worker/routineSecrets.ts); no identifier or string may start with one.
   if (/(?<![A-Za-z0-9])_[A-Za-z0-9_]/.test(s)) throw new Error("Names starting with _ are internal tables that hold secrets and can't be queried.");
+  // Feedback from other users is private until the owner approves it (#147): the connector never reads that table,
+  // so unapproved or rejected text can't reach a Claude run. Approved items arrive through the review's payload.
+  if (/app_feedback/i.test(s)) throw new Error("app_feedback can't be queried: feedback reaches the review through start_daily_review.");
   return s;
 }
 
@@ -239,7 +242,7 @@ const TOOLS: Tool[] = [
       const { results } = await env.DB.prepare(
         "SELECT sql FROM sqlite_master WHERE type IN ('table', 'view', 'index') AND sql IS NOT NULL AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'd1_%'",
       ).all<{ sql: string }>();
-      return annotateSchema(results.map((r) => r.sql));
+      return annotateSchema(results.map((r) => r.sql).filter((sql) => !/app_feedback/i.test(sql)));
     },
   },
   {

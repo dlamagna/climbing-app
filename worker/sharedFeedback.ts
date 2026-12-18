@@ -5,7 +5,7 @@
 import { BadRequest, NotFound } from "./errors";
 import { FEEDBACK_COLUMNS, type FeedbackRow, parseFeedback, parseFeedbackPriority } from "./coach";
 
-export const WAITING_APPROVAL = "waiting_approval"; // items from other instances, until approved (a later issue)
+export const WAITING_APPROVAL = "waiting_approval"; // items from other instances, until the owner approves it in the app (#147)
 
 // What the binding's configuration says about the calling instance.
 export interface FeedbackSource {
@@ -14,9 +14,9 @@ export interface FeedbackSource {
 }
 
 // What the app may do with a row is decided here, so the app needs no rules of its own.
-export type SharedFeedbackRow = FeedbackRow & { own: boolean; can_edit: boolean; can_delete: boolean };
+export type SharedFeedbackRow = FeedbackRow & { own: boolean; can_edit: boolean; can_delete: boolean; can_review: boolean };
 
-export type BridgeResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 404; message: string };
+export type BridgeResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404; message: string };
 
 // The whole surface of the binding.
 export interface FeedbackService {
@@ -53,7 +53,7 @@ export async function bridgeList(db: D1Database, src: FeedbackSource): Promise<S
   return results.map((r) => {
     const own = r.source_instance === src.instance;
     const open = own && r.status === WAITING_APPROVAL;
-    return { ...r, own, can_edit: open, can_delete: open };
+    return { ...r, own, can_edit: open, can_delete: open, can_review: false };
   });
 }
 
@@ -61,7 +61,10 @@ export async function bridgeList(db: D1Database, src: FeedbackSource): Promise<S
 export const ownerRows = (rows: FeedbackRow[]): SharedFeedbackRow[] =>
   rows.map((r) => {
     const own = r.source_instance === null;
-    return { ...r, own, can_edit: own && r.status === "new", can_delete: own };
+    // can_review (#147): another instance's item, waiting or approved and not yet handled by the review.
+    const review = !own && (r.status === WAITING_APPROVAL || r.status === "approved");
+    // The owner can also delete a rejected item, so its text doesn't stay in the database.
+    return { ...r, own, can_edit: own && r.status === "new", can_delete: own || r.status === "rejected", can_review: review };
   });
 
 // Stored as waiting for approval. The client key (an offline replay returns the first row) is namespaced by

@@ -172,12 +172,13 @@ export type FeedbackPriority = "P0" | "P1" | "P2";
 export interface AppFeedback {
   id: number;
   text: string;
-  status: "new" | "filed" | "duplicate" | "declined" | "waiting_approval" | "approved";
+  status: "new" | "filed" | "duplicate" | "declined" | "waiting_approval" | "approved" | "rejected";
   // #146: items from other instances. source_name is null for the owner's own app's items.
   source_name: string | null;
   own: boolean;
   can_edit: boolean;
   can_delete: boolean;
+  can_review: boolean; // owner only (#147): approve, reject or change the priority
   priority: FeedbackPriority | null; // picked when sending (#68); null = left to the coach review
   issue_number: number | null;
   issue_url: string | null;
