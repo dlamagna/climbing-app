@@ -10,3 +10,5 @@ e2e/.state
 e2e/.dev.vars
 playwright-report
 test-results
+coverage
+coverage.log

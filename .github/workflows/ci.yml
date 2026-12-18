@@ -30,7 +30,11 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: npm test --if-present
+      # Tests with a coverage report (report only, no threshold): the per-file table is in the log and in the run summary.
+      - name: Test with coverage
+        run: |
+          npm run test:coverage 2>&1 | tee coverage.log
+          { echo '## Test coverage'; echo; echo '```'; sed -n '/^-*|/,$p' coverage.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - run: npm run build # typechecks the app and the worker, then builds dist/
       - run: npm run build:demo # the public demo (demo/), so it never falls behind the app
 
