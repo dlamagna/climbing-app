@@ -9,6 +9,7 @@ export default defineConfig({
   base: "./",
   publicDir: resolve(import.meta.dirname, "public"), // icons (the service worker is copied too but never registered)
   plugins: [react()],
+  resolve: { alias: { "cloudflare:workers": resolve(import.meta.dirname, "demo/cloudflareWorkers.ts") } },
   build: {
     outDir: resolve(import.meta.dirname, "dist-demo"),
     emptyOutDir: true,

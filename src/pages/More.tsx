@@ -2,7 +2,7 @@ import { useApi } from "../api";
 import { useCoachEnabled } from "../coachSwitch";
 import { PageHeader } from "../components/ui";
 import type { ConnectorStatus } from "../connector";
-import { feedbackCopy } from "../feedbackCopy";
+import { feedbackCopy, feedbackKind } from "../feedbackCopy";
 import { coachInMore } from "../prefs";
 import { hardRefreshBrowser } from "../hardRefresh";
 
@@ -20,7 +20,7 @@ const links = (coach: boolean) => [
 export default function More() {
   const coach = useCoachEnabled() === true;
   const triage = useApi<ConnectorStatus>("/coach/connector").data?.triage;
-  const feedbackSub = feedbackCopy(coach && triage).menu;
+  const feedbackSub = feedbackCopy(feedbackKind(coach, triage)).menu;
   return (
     <div className="page">
       <PageHeader title="More" />

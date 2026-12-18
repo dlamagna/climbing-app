@@ -31,18 +31,34 @@ describe("#148 feedback wording", () => {
     const page = render(Feedback);
     expect(page).toContain("The daily review decides whether it becomes an issue on the app&#x27;s public GitHub repo.");
     expect(page).toContain("waiting for review");
+    expect(page).toContain("If other people use this app, they can see what you send.");
     expect(page).toContain("Not picked: the coach decides.");
   });
 
   it.each([
     ["an added instance", connected({ triage: false })],
     ["a copy that hasn't answered yet", null],
-  ])("#148 %s promises no triage", (_name, answer) => {
+    ["the owner's deployment with the coach off", connected()],
+  ])("#148 %s promises no triage", (name, answer) => {
     status = answer;
+    if (name.includes("coach off")) setCoachSwitch(false);
     expect(render(More)).not.toMatch(/GitHub|coach turns/);
     const page = render(Feedback);
-    expect(page).toContain("Nothing reviews it automatically");
+    expect(page).toContain("othing reviews it automatically");
     expect(page).not.toMatch(/daily review|waiting for review|coach decides|public GitHub/);
+  });
+
+  it("#146 only an added instance says feedback is sent to the owner and waits for approval", () => {
+    status = connected({ triage: false });
+    const shared = render(Feedback);
+    expect(shared).toContain("Sent to the app&#x27;s owner and visible to the other users of the app");
+    expect(shared).toContain("waiting for approval");
+    for (const answer of [null, connected()]) {
+      status = answer;
+      if (answer) setCoachSwitch(false);
+      expect(render(Feedback)).toContain("Saved in this copy of the app.");
+      expect(render(Feedback)).not.toMatch(/owner&#x27;s|waits for approval/);
+    }
   });
 });
 

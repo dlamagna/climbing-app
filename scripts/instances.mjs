@@ -71,6 +71,9 @@ export function instanceConfig(base, id, databaseId) {
     ...Object.fromEntries(SHARED_KEYS.filter((k) => k in base).map((k) => [k, base[k]])),
     assets: { ...base.assets, directory: up(base.assets.directory) },
     vars: { INSTANCE_ID: id },
+    // The owner's feedback (#146): a service binding to the owner's Worker, which exposes only feedback operations.
+    // Who the instance is comes from here, never from the app.
+    services: [{ binding: "FEEDBACK", service: base.name, entrypoint: "FeedbackBridge", props: { instance: id, name: `User ${id.slice(1)}` } }],
     d1_databases: [{ binding: d1.binding, database_name: database, database_id: databaseId, migrations_dir: up(d1.migrations_dir) }],
   };
 }
@@ -254,6 +257,12 @@ async function remove(ctx, deps, id, confirmed) {
   const answer =
     confirmed ?? (await deps.ask(`This deletes the Worker ${worker} and the database ${database} for good. Type ${id} to go on: `));
   if (answer !== id) throw new Failure(`Not confirmed: nothing was deleted. The export is in ${file}.`);
+
+  // Its feedback lives in the owner's database (#146). Cleared first, so that a later instance with the same id
+  // cannot see or change it. The id was checked by checkId, so it holds only "u" and digits. No --config: the owner's.
+  ctx.wrangler("delete its feedback from the owner's database", [
+    "d1", "execute", "DB", "--remote", "--command", `DELETE FROM app_feedback WHERE source_instance = '${id}'`,
+  ]);
 
   // The Worker first: while the database exists, a second run can finish the job.
   const config = `${DIR}/${id}.wrangler.json`;
