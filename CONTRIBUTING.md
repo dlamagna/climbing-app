@@ -47,7 +47,12 @@ Before you push, run what CI runs:
 npm test            # vitest: worker logic, SQL against every migration, app helpers
 npm run build       # typechecks the app and the worker, then builds dist/
 npm run build:demo  # the public demo must keep building
+npm run test:e2e    # browser tests (e2e/): builds, then runs the app on a local worker with an empty database
 ```
+
+The browser tests need Chromium once: `npx playwright install chromium`. They use their own worker config
+(`e2e/wrangler.jsonc`) and throwaway tokens, always `--local`, so they never read your `.dev.vars` or touch a
+deployed database.
 
 [README → What's where](README.md#whats-where) maps the code.
 

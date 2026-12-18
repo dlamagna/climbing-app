@@ -6,3 +6,7 @@ dist
 .instances/
 .claude/worktrees/
 dist-demo
+e2e/.state
+e2e/.dev.vars
+playwright-report
+test-results

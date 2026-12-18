@@ -1,0 +1,25 @@
+// Worker config for the browser tests (npm run test:e2e). Kept apart from the root wrangler.jsonc on purpose:
+// wrangler reads .dev.vars and the bindings next to its config, so a separate directory means a developer's own
+// .dev.vars (real tokens, GitHub, coach routines) is never loaded, and nothing here can reach a real database
+// or service. Paths are relative to this file. No `remote` bindings, no GITHUB_REPO: the report_issue tools stay off.
+{
+	"name": "climbing-app-e2e",
+	"main": "../worker/index.ts",
+	"compatibility_date": "2026-09-01",
+	"workers_dev": false,
+	"preview_urls": false,
+	"assets": {
+		"directory": "../dist",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/.well-known/*"]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "climbing-e2e",
+			// Only ever used by `--local`, which keeps its own sqlite file; this id is not a real database.
+			"database_id": "00000000-0000-0000-0000-000000000000",
+			"migrations_dir": "../migrations"
+		}
+	]
+}
