@@ -80,7 +80,7 @@ function dateParam(c: C, name: string): string {
 const clientId = (c: C) => c.req.header("Idempotency-Key") || null;
 
 async function sessionBody(c: C) {
-  const s = await c.req.json();
+  const s = await c.req.json<any>();
   // A mixed session (#108): parts gives the type and minutes, stored as one session per type.
   s.parts = badRequestOn(() => parseParts(s.parts));
   if (s.parts) {
@@ -203,7 +203,7 @@ api.get("/checkins/:date", async (c) => {
 // has one needs overwrite: true, so a typo doesn't silently replace another morning's entry.
 api.put("/checkins/:date", async (c) => {
   const date = dateParam(c, "date");
-  const body = await c.req.json();
+  const body = await c.req.json<any>();
   const to = body.date ?? date;
   if (!isDate(to)) throw new BadRequest("date must be YYYY-MM-DD");
   const updates: InjuryUpdate[] = (body.injuries ?? []).map(parseInjuryUpdate);
@@ -273,14 +273,14 @@ api.delete("/sessions/:id", async (c) => {
 
 // Also logs the run as a hangboard session (when the app sends duration_min), see worker/timerLog.ts.
 api.post("/hangs", async (c) => {
-  const h = await c.req.json();
+  const h = await c.req.json<any>();
   if (!isDate(h.date)) throw new BadRequest("date is required");
   return c.json(await insertTimerLog(c.env.DB, h, clientId(c)));
 });
 
 // The session logged with a timer run, addressed by the hang log's Idempotency-Key (works offline).
 api.patch("/hangs/by-key/:key/session", async (c) => {
-  const { rpe } = await c.req.json();
+  const { rpe } = await c.req.json<any>();
   if (!isRpe(rpe)) throw new BadRequest("rpe (1-10) is required");
   const found = await setTimerSessionRpe(c.env.DB, c.req.param("key"), rpe);
   return found ? c.json({ ok: true }) : c.json({ error: "Session not found" }, 404);
@@ -297,7 +297,7 @@ api.delete("/hangs/by-key/:key/session", async (c) => {
 api.post("/hangs/by-key/:key/done", (c) => c.json({ ok: true }));
 
 api.put("/hangs/by-key/:key/warmup", async (c) => {
-  const { warmup, duration_min } = await c.req.json();
+  const { warmup, duration_min } = await c.req.json<any>();
   if (typeof warmup !== "boolean") throw new BadRequest("warmup must be true or false");
   const session = await setTimerWarmup(c.env.DB, c.req.param("key"), warmup, duration_min);
   return c.json({ ok: true, session });
@@ -323,14 +323,14 @@ api.post("/presets", async (c) => {
   const row = await c.env.DB.prepare(
     `INSERT INTO timer_presets (${PRESET_FIELDS.join(", ")}) VALUES (${PRESET_FIELDS.map(() => "?").join(", ")}) RETURNING id`,
   )
-    .bind(...presetValues(await c.req.json()))
+    .bind(...presetValues(await c.req.json<any>()))
     .first<{ id: number }>();
   return c.json({ id: row!.id });
 });
 
 api.put("/presets/:id", async (c) => {
   await c.env.DB.prepare(`UPDATE timer_presets SET ${PRESET_FIELDS.map((f) => `${f} = ?`).join(", ")} WHERE id = ?`)
-    .bind(...presetValues(await c.req.json()), Number(c.req.param("id")))
+    .bind(...presetValues(await c.req.json<any>()), Number(c.req.param("id")))
     .run();
   return c.json({ ok: true });
 });
@@ -372,12 +372,12 @@ api.get("/injuries", async (c) => {
 // session_id links it to the session it happened in (e.g. added from an old session note).
 // Validation and queries are shared with the MCP tools (worker/injuries.ts).
 api.post("/injuries", async (c) => {
-  return c.json(await reportInjury(c.env.DB, parseInjuryReport(await c.req.json()), clientId(c)));
+  return c.json(await reportInjury(c.env.DB, parseInjuryReport(await c.req.json<any>()), clientId(c)));
 });
 
 // One update per injury per day: re-rating the same day replaces the earlier one.
 api.post("/injuries/:id/updates", async (c) => {
-  const u = await c.req.json();
+  const u = await c.req.json<any>();
   const date = checkUpdateDate(u.date);
   await addInjuryUpdate(c.env.DB, date, parseInjuryUpdate({ ...u, injury_id: Number(c.req.param("id")) }));
   return c.json({ ok: true });
@@ -385,7 +385,7 @@ api.post("/injuries/:id/updates", async (c) => {
 
 // Corrects an injury filed wrongly: area, side, description and both dates (clearing resolved_on reopens it).
 api.put("/injuries/:id", async (c) => {
-  await editInjury(c.env.DB, Number(c.req.param("id")), parseInjuryEdit(await c.req.json()));
+  await editInjury(c.env.DB, Number(c.req.param("id")), parseInjuryEdit(await c.req.json<any>()));
   return c.json({ ok: true });
 });
 
@@ -401,14 +401,14 @@ api.delete("/injuries/:id/updates/:date", async (c) => {
 
 // date may be in the past (healed a while ago), but not before the injury started.
 api.post("/injuries/:id/resolve", async (c) => {
-  const { date } = await c.req.json();
+  const { date } = await c.req.json<any>();
   await resolveInjury(c.env.DB, Number(c.req.param("id")), checkUpdateDate(date));
   return c.json({ ok: true });
 });
 
 // Makes a healed injury active again; undo_date also drops that day's "gone" update (undo toast).
 api.post("/injuries/:id/reopen", async (c) => {
-  const { undo_date } = await c.req.json();
+  const { undo_date } = await c.req.json<any>();
   await reopenInjury(c.env.DB, Number(c.req.param("id")), undo_date);
   return c.json({ ok: true });
 });
@@ -423,14 +423,14 @@ api.get("/plan", async (c) => {
 
 // One-tap status from Plan / Today; status null goes back to automatic.
 api.put("/plan/:id/status", async (c) => {
-  const { status } = await c.req.json();
+  const { status } = await c.req.json<any>();
   if (status !== null && !isPlanStatus(status)) throw new BadRequest(`status must be null or one of ${PLAN_STATUSES}`);
   const found = await setPlanStatus(c.env.DB, Number(c.req.param("id")), status);
   return found ? c.json({ ok: true }) : c.json({ error: "Plan entry not found" }, 404);
 });
 
 api.post("/plan", async (c) => {
-  const e = await c.req.json();
+  const e = await c.req.json<any>();
   if (!isDate(e.date) || !e.title) throw new BadRequest("date and title are required");
   e.expected_benchmarks = badRequestOn(() => parseExpectedBenchmarks(e.expected_benchmarks));
   await setPlan(c.env.DB, [e], false, { source: "app" });
@@ -445,12 +445,12 @@ api.delete("/plan/:id", async (c) => {
 // The climber's answer to a coach question (#52): { answer } or { skip: true }.
 api.put("/coach/questions/:id", async (c) => {
   const today = todayIn((await getProfile(c.env.DB)).timezone);
-  return c.json(await answerQuestion(c.env.DB, Number(c.req.param("id")), await c.req.json(), today));
+  return c.json(await answerQuestion(c.env.DB, Number(c.req.param("id")), await c.req.json<any>(), today));
 });
 
 // Notes to the coach (#65): free text sent from Today; the next daily review reads them.
 api.get("/coach/notes", async (c) => c.json(await listClimberNotes(c.env.DB)));
-api.post("/coach/notes", async (c) => c.json({ id: await addClimberNote(c.env.DB, await c.req.json(), clientId(c)) }));
+api.post("/coach/notes", async (c) => c.json({ id: await addClimberNote(c.env.DB, await c.req.json<any>(), clientId(c)) }));
 
 // Coach activity for Settings (#64): last run, when the next one is expected, and past runs. `auto` says
 // whether logged sessions start the review (worker/autoStart.ts) and when the next one is due.
@@ -469,7 +469,7 @@ const connectorStatus = async (env: Env) => ({
 api.get("/coach/connector", async (c) => c.json(await connectorStatus(c.env)));
 // The "Claude coach" switch in Profile & settings (worker/coachSwitch.ts). App token only: MCP can't change it.
 api.put("/coach/enabled", async (c) => {
-  const { enabled } = await c.req.json();
+  const { enabled } = await c.req.json<any>();
   if (typeof enabled !== "boolean") throw new BadRequest("enabled must be true or false");
   await setCoachEnabled(c.env.DB, enabled);
   return c.json(await connectorStatus(c.env));
@@ -494,7 +494,7 @@ api.post("/coach/routines/:name/run", async (c) => {
 api.put("/coach/climbing-days", async (c) => {
   if (!(await coachEnabled(c.env.DB))) throw new BadRequest(COACH_OFF_MESSAGE); // it creates a coach question
   const today = todayIn((await getProfile(c.env.DB)).timezone);
-  return c.json(await setClimbingDays(c.env.DB, await c.req.json(), today));
+  return c.json(await setClimbingDays(c.env.DB, await c.req.json<any>(), today));
 });
 
 // App feedback (#52): typed in the app, triaged into GitHub issues by the daily coach review.
@@ -503,13 +503,13 @@ api.get("/feedback", async (c) =>
   c.json(isOwnerInstance(c.env) ? await withIssueStatus(c.env, ownerRows(await listFeedback(c.env.DB))) : unwrap(await feedbackService(c.env).list())),
 );
 api.post("/feedback", async (c) => {
-  const body = await c.req.json();
+  const body = await c.req.json<any>();
   if (isOwnerInstance(c.env)) return c.json({ id: await addFeedback(c.env.DB, body, clientId(c)) });
   return c.json(unwrap(await feedbackService(c.env).add(body, clientId(c))));
 });
 api.put("/feedback/:id", async (c) => {
   const id = Number(c.req.param("id"));
-  const body = await c.req.json();
+  const body = await c.req.json<any>();
   if (isOwnerInstance(c.env)) await editFeedback(c.env.DB, id, body);
   else unwrap(await feedbackService(c.env).edit(id, body));
   return c.json({ ok: true });
@@ -527,7 +527,7 @@ api.get("/benchmarks", async (c) => {
 });
 
 api.post("/benchmarks", async (c) => {
-  const b = await c.req.json();
+  const b = await c.req.json<any>();
   if (!isDate(b.date) || !b.name || b.value === undefined) throw new BadRequest("date, name and value are required");
   await c.env.DB.prepare("INSERT INTO benchmarks (date, name, value, unit, notes) VALUES (?, ?, ?, ?, ?)")
     .bind(b.date, b.name, String(b.value), b.unit ?? null, b.notes ?? null)
@@ -546,7 +546,7 @@ api.get("/setup", async (c) => c.json({ fresh: await isFresh(c.env.DB) }));
 api.get("/profile", async (c) => c.json(await getProfile(c.env.DB)));
 
 api.put("/profile", async (c) => {
-  await updateProfile(c.env.DB, await c.req.json());
+  await updateProfile(c.env.DB, await c.req.json<any>());
   return c.json(await getProfile(c.env.DB));
 });
 
