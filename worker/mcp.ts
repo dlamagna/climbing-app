@@ -203,6 +203,8 @@ function readOnlySql(sql: string): string {
   if (/\b(insert|update|delete|drop|alter|create|replace|attach|detach|pragma|vacuum|reindex)\b/i.test(s)) {
     throw new Error("Query looks like it modifies data; only reads are allowed.");
   }
+  // Tables starting with "_" hold secrets (worker/routineSecrets.ts); no identifier or string may start with one.
+  if (/(?<![A-Za-z0-9])_[A-Za-z0-9_]/.test(s)) throw new Error("Names starting with _ are internal tables that hold secrets and can't be queried.");
   return s;
 }
 

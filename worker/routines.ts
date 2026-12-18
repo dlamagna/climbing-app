@@ -1,11 +1,14 @@
 // Start the coach review or the issue worker: by hand from the app (Coach → Coach activity), or
 // automatically after a training session is logged (worker/autoStart.ts).
 // Both are Claude Code routines with an API trigger. Each trigger has its own URL and token, created
-// at claude.ai/code/routines and stored as worker secrets. A token can only start its own routine.
+// at claude.ai/code/routines and stored as worker secrets, or (the review only) saved from the app's Coach tab
+// (worker/routineSecrets.ts). A token can only start its own routine.
 // See https://platform.claude.com/docs/en/api/claude-code/routines-fire
 
 import type { Env } from "./db";
 import { BadRequest } from "./errors";
+import { isOwnerInstance } from "./instance";
+import { FIRE_URL, savedTrigger } from "./routineSecrets";
 
 export const ROUTINE_NAMES = ["review", "worker"] as const;
 export type RoutineName = (typeof ROUTINE_NAMES)[number];
@@ -15,8 +18,6 @@ const ROUTINES: Record<RoutineName, { label: string; url: keyof Env; token: keyo
   worker: { label: "issue worker", url: "ISSUE_WORKER_FIRE_URL", token: "ISSUE_WORKER_FIRE_TOKEN" },
 };
 
-// The URL the routine's API trigger shows. Anything else is refused, so the token only goes to Anthropic.
-const FIRE_URL = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/;
 
 // Each tap starts a new session (the endpoint has no idempotency key), so a second tap within a minute
 // is refused. Best effort: the memory is per worker instance.
@@ -25,17 +26,31 @@ const lastFired = new Map<RoutineName, number>();
 
 export const isRoutineName = (s: string): s is RoutineName => (ROUTINE_NAMES as readonly string[]).includes(s);
 
-function config(env: Env, name: RoutineName): { url: string; token: string } | null {
+// Worker secrets win (the owner's deployment); otherwise the trigger saved from the app (review only). The issue
+// worker is never available on an added instance, whatever is configured there.
+type Config = { url: string; token: string; source: "secrets" | "app" };
+async function config(env: Env, name: RoutineName): Promise<Config | null> {
+  if (name === "worker" && !isOwnerInstance(env)) return null;
   const url = (env[ROUTINES[name].url] as string | undefined)?.trim();
   const token = (env[ROUTINES[name].token] as string | undefined)?.trim();
-  return url && token && FIRE_URL.test(url) ? { url, token } : null;
+  if (url && token && FIRE_URL.test(url)) return { url, token, source: "secrets" };
+  if (name !== "review" || !env.DB) return null;
+  const saved = await savedTrigger(env.DB).catch(() => null);
+  return saved && FIRE_URL.test(saved.url) ? { ...saved, source: "app" } : null;
 }
 
 // Which routines can be run from the app.
-export const routinesAvailable = (env: Env): Record<RoutineName, boolean> => ({
-  review: config(env, "review") !== null,
-  worker: config(env, "worker") !== null,
+export const routinesAvailable = async (env: Env): Promise<Record<RoutineName, boolean>> => ({
+  review: (await config(env, "review")) !== null,
+  worker: (await config(env, "worker")) !== null,
 });
+
+// Where the review's trigger comes from, for the setup form.
+export const reviewSource = async (env: Env): Promise<"secrets" | "app" | null> => {
+  const url = (env.COACH_REVIEW_FIRE_URL ?? "").trim();
+  if (url && (env.COACH_REVIEW_FIRE_TOKEN ?? "").trim() && FIRE_URL.test(url)) return "secrets";
+  return (await config(env, "review")) ? "app" : null;
+};
 
 export const APP_START_TEXT = "Started from the app (Coach → Coach activity).";
 
@@ -46,8 +61,8 @@ export async function fireRoutine(
   text = APP_START_TEXT,
 ): Promise<{ session_url: string | null }> {
   const { label } = ROUTINES[name];
-  const cfg = config(env, name);
-  if (!cfg) throw new BadRequest(`The ${label} isn't set up to run from the app (see the README).`);
+  const cfg = await config(env, name);
+  if (!cfg) throw new BadRequest(`The ${label} isn't set up to run from the app (set it up under Coach, or see the README).`);
   const last = lastFired.get(name);
   if (last !== undefined && now - last < COOLDOWN_MS) throw new BadRequest(`The ${label} was started less than a minute ago.`);
   lastFired.set(name, now);
@@ -62,6 +77,7 @@ export async function fireRoutine(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ text }),
+      redirect: "manual", // the token is never forwarded anywhere else
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
@@ -70,22 +86,22 @@ export async function fireRoutine(
   }
   if (!res.ok) {
     lastFired.delete(name);
-    throw new BadRequest(fireError(res.status, label));
+    throw new BadRequest(fireError(res.status, label, cfg.source));
   }
   const data = (await res.json().catch(() => ({}))) as { claude_code_session_url?: string };
   return { session_url: typeof data.claude_code_session_url === "string" ? data.claude_code_session_url : null };
 }
 
-export function fireError(status: number, label: string): string {
+export function fireError(status: number, label: string, source: "secrets" | "app" = "secrets"): string {
   switch (status) {
     case 400:
       return `Claude refused to start the ${label}. It may be paused at claude.ai/code/routines.`;
     case 401:
-      return `The ${label}'s token was rejected. Generate a new one for its API trigger and update the worker secret.`;
+      return `The ${label}'s token was rejected. Generate a new one for its API trigger and ${source === "app" ? "save it under Coach → Automatic reviews" : "update the worker secret"}.`;
     case 403:
       return `This Claude account can't start routines over the API.`;
     case 404:
-      return `The ${label} wasn't found. Check its trigger URL in the worker secrets.`;
+      return `The ${label} wasn't found. Check its trigger URL ${source === "app" ? "under Coach → Automatic reviews" : "in the worker secrets"}.`;
     case 429:
       return `The ${label} has been started too often this hour. Try again later.`;
     default:
