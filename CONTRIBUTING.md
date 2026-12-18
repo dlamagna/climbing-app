@@ -56,7 +56,7 @@ server script is POSIX only (macOS, Linux). They use their own worker config
 (`e2e/wrangler.jsonc`) and throwaway tokens, always `--local`, so they never read your `.dev.vars` or touch a
 deployed database.
 
-[README → What's where](README.md#whats-where) maps the code.
+[README → What's where](README.md#whats-where) maps the code; [docs/architecture.md](docs/architecture.md) explains how it fits together.
 
 ## How the code is organised
 
