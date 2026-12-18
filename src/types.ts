@@ -255,10 +255,16 @@ export const SESSION_TYPES = [
   { value: "other", label: "Other" },
 ];
 
+// The log form offers climbing types only (#174). Other types stay valid for history, load and the coach
+// (SESSION_TYPES); an existing session of another type keeps its own option visible while it is edited.
+export const formTypes = (current: string[] = []) =>
+  SESSION_TYPES.filter((t) => isClimbingType(t.value) || current.includes(t.value));
+
 export const typeLabel = (t: string | null) => SESSION_TYPES.find((s) => s.value === t)?.label ?? t ?? "";
 
 // Groups for the History calendar and mix (rope / boulder / fingers / other); defined once in worker/typeGroups.ts.
 export { TYPE_GROUPS, type GroupKey, groupOf, groupInfo } from "../worker/typeGroups";
+import { isClimbingType } from "../worker/typeGroups";
 
 // Which coach routines can be started from the app (#73).
 export interface CoachRoutines {
