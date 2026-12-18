@@ -110,8 +110,8 @@ To remove an instance:
 npm run instance:remove -- u2
 ```
 
-It exports the database to `.instances/exports/` first, then asks you to type the id before it deletes the
-Worker and the database. If the export fails, nothing is deleted. In a script, pass `--confirm u2` instead
+It exports the database to `.instances/exports/` first, then asks you to type the id before it deletes that
+instance's feedback from your own database (see [Shared feedback](#shared-feedback)), the Worker and the database. If the export fails, nothing is deleted. In a script, pass `--confirm u2` instead
 of typing. Give the person their export if they want it, then delete your copy.
 
 To restore an export into a new database, see Cloudflare's
@@ -135,3 +135,17 @@ same ones. The figures can change; check
 
 When a daily limit is used up, requests fail for everyone until it resets at 00:00 UTC. D1 Time Travel
 (README, *Export and backup*) works per database: `npx wrangler d1 time-travel info climbing-u2`.
+
+## Shared feedback
+
+An added instance has no feedback of its own: its feedback page reads and writes the owner's database through a
+Cloudflare service binding (`FEEDBACK`, to the owner's Worker entrypoint `FeedbackBridge`). The binding exposes
+four operations (list, add, edit, remove) and nothing else. Which instance an item comes from is the binding's
+`props` in the generated config, never something the app sends. Items from added instances are stored as
+`waiting_approval` and ignored by the owner's review until approved. Deploy the owner's Worker before the
+instances: a binding to an entrypoint that isn't deployed yet is refused.
+
+Feedback sent from an added instance is kept in your database, not theirs, so `instance:export` and the
+instance's own export do not include it. `instance:remove` deletes it from your database, so that a later
+instance with the same id starts clean. Feedback saved on an added instance before this change stays in that
+instance's database and is no longer shown in its app (it is still in its export).

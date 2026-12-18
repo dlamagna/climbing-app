@@ -1,0 +1,131 @@
+// Shared app feedback (#146). The owner's database holds the feedback of every instance. An added instance
+// reaches it through a Cloudflare service binding (FEEDBACK) to the owner's Worker, which exposes only the
+// four operations below (worker/feedbackBridge.ts); nothing else of the owner's database is reachable.
+// Which instance an item comes from is part of the binding's configuration (props), never sent by the app.
+import { BadRequest, NotFound } from "./errors";
+import { FEEDBACK_COLUMNS, type FeedbackRow, parseFeedback, parseFeedbackPriority } from "./coach";
+
+export const WAITING_APPROVAL = "waiting_approval"; // items from other instances, until approved (a later issue)
+
+// What the binding's configuration says about the calling instance.
+export interface FeedbackSource {
+  instance: string; // "u2"
+  name: string; // shown next to its items
+}
+
+// What the app may do with a row is decided here, so the app needs no rules of its own.
+export type SharedFeedbackRow = FeedbackRow & { own: boolean; can_edit: boolean; can_delete: boolean };
+
+export type BridgeResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 404; message: string };
+
+// The whole surface of the binding.
+export interface FeedbackService {
+  list(): Promise<BridgeResult<SharedFeedbackRow[]>>;
+  add(body: unknown, key: string | null): Promise<BridgeResult<{ id: number }>>;
+  edit(id: number, body: unknown): Promise<BridgeResult<null>>;
+  remove(id: number): Promise<BridgeResult<null>>;
+}
+export const BRIDGE_OPERATIONS = ["list", "add", "edit", "remove"] as const;
+
+const MAX_KEY = 100;
+
+export function parseSource(props: unknown): FeedbackSource {
+  const p = (props ?? {}) as Record<string, unknown>;
+  if (typeof p.instance !== "string" || !/^u[0-9]+$/.test(p.instance)) throw new BadRequest("The feedback binding has no valid instance id");
+  if (typeof p.name !== "string" || !p.name.trim() || p.name.length > 60) throw new BadRequest("The feedback binding has no valid display name");
+  return { instance: p.instance, name: p.name.trim() };
+}
+
+const idOf = (id: unknown): number => {
+  if (!Number.isInteger(id)) throw new BadRequest("id is required (integer)");
+  return id as number;
+};
+
+// The owner's items, this instance's own, and other instances' approved ones; newest first.
+export async function bridgeList(db: D1Database, src: FeedbackSource): Promise<SharedFeedbackRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${FEEDBACK_COLUMNS} FROM app_feedback
+       WHERE source_instance IS NULL OR source_instance = ? OR status = 'approved' ORDER BY id DESC LIMIT 50`,
+    )
+    .bind(src.instance)
+    .all<FeedbackRow>();
+  return results.map((r) => {
+    const own = r.source_instance === src.instance;
+    const open = own && r.status === WAITING_APPROVAL;
+    return { ...r, own, can_edit: open, can_delete: open };
+  });
+}
+
+// The owner's own app: it edits its items until the review has handled them, and deletes any of them.
+export const ownerRows = (rows: FeedbackRow[]): SharedFeedbackRow[] =>
+  rows.map((r) => {
+    const own = r.source_instance === null;
+    return { ...r, own, can_edit: own && r.status === "new", can_delete: own };
+  });
+
+// Stored as waiting for approval. The client key (an offline replay returns the first row) is namespaced by
+// instance so two instances can't collide.
+export async function bridgeAdd(db: D1Database, src: FeedbackSource, body: unknown, key: string | null): Promise<{ id: number }> {
+  const text = parseFeedback(body);
+  const priority = parseFeedbackPriority(body);
+  if (key !== null && (typeof key !== "string" || key.length > MAX_KEY)) throw new BadRequest("Invalid idempotency key");
+  const clientId = `${src.instance}:${key ?? crypto.randomUUID()}`;
+  const row = await db
+    .prepare(
+      `INSERT INTO app_feedback (text, priority, client_id, status, source_instance, source_name) VALUES (?, ?, ?, '${WAITING_APPROVAL}', ?, ?)
+       ON CONFLICT (client_id) DO NOTHING RETURNING id`,
+    )
+    .bind(text, priority, clientId, src.instance, src.name)
+    .first<{ id: number }>();
+  if (row) return { id: row.id };
+  return (await db.prepare("SELECT id FROM app_feedback WHERE client_id = ?").bind(clientId).first<{ id: number }>())!;
+}
+
+// An instance edits or deletes only its own items, and only while they wait for approval.
+export async function bridgeEdit(db: D1Database, src: FeedbackSource, id: unknown, body: unknown): Promise<void> {
+  const n = idOf(id);
+  const text = parseFeedback(body);
+  const hasPriority = typeof body === "object" && body !== null && "priority" in body;
+  const guard = `WHERE id = ? AND source_instance = ? AND status = '${WAITING_APPROVAL}' RETURNING id`;
+  const row = hasPriority
+    ? await db.prepare(`UPDATE app_feedback SET text = ?, priority = ? ${guard}`).bind(text, parseFeedbackPriority(body), n, src.instance).first()
+    : await db.prepare(`UPDATE app_feedback SET text = ? ${guard}`).bind(text, n, src.instance).first();
+  if (row) return;
+  if (await db.prepare("SELECT id FROM app_feedback WHERE id = ? AND source_instance = ?").bind(n, src.instance).first())
+    throw new BadRequest("Only feedback waiting for approval can be edited");
+  throw new NotFound(`Feedback ${n} not found`);
+}
+
+export async function bridgeRemove(db: D1Database, src: FeedbackSource, id: unknown): Promise<void> {
+  const n = idOf(id);
+  const row = await db
+    .prepare(`DELETE FROM app_feedback WHERE id = ? AND source_instance = ? AND status = '${WAITING_APPROVAL}' RETURNING id`)
+    .bind(n, src.instance)
+    .first();
+  if (row) return;
+  if (await db.prepare("SELECT id FROM app_feedback WHERE id = ? AND source_instance = ?").bind(n, src.instance).first())
+    throw new BadRequest("Only feedback waiting for approval can be deleted");
+  throw new NotFound(`Feedback ${n} not found`);
+}
+
+// Errors don't keep their class across the binding, so the bridge answers with a result.
+export async function guarded<T>(fn: () => Promise<T>): Promise<BridgeResult<T>> {
+  try {
+    return { ok: true, value: await fn() };
+  } catch (e) {
+    if (e instanceof BadRequest) return { ok: false, status: e.status, message: e.message };
+    throw e;
+  }
+}
+
+// The instance's side: the result of a call, or the error the app's API answers with.
+export function unwrap<T>(r: BridgeResult<T>): T {
+  if (r.ok) return r.value;
+  throw r.status === 404 ? new NotFound(r.message) : new BadRequest(r.message);
+}
+
+export function feedbackService(env: { FEEDBACK?: FeedbackService }): FeedbackService {
+  if (!env.FEEDBACK) throw new BadRequest("Feedback isn't connected to the owner's app on this copy");
+  return env.FEEDBACK;
+}

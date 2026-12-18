@@ -371,8 +371,10 @@ const MAX_FEEDBACK = 2000;
 export interface FeedbackRow {
   id: number;
   text: string;
-  status: "new" | FeedbackOutcome;
+  status: "new" | FeedbackOutcome | "waiting_approval" | "approved"; // the last two: sent from another instance (#146)
   priority: Priority | null; // picked in the app (#68); null = left to the review
+  source_instance: string | null; // #146: null = typed in this app
+  source_name: string | null;
   issue_number: number | null;
   issue_url: string | null;
   reply: string | null;
@@ -742,11 +744,15 @@ export async function changesSince(
   };
 }
 
-// The app's feedback list, newest first.
+// What a feedback list shows. client_id stays out.
+export const FEEDBACK_COLUMNS =
+  "id, text, status, priority, issue_number, issue_url, reply, handled_at, created_at, source_instance, source_name";
+
+// The app's feedback list, newest first. Other instances' items show here only once approved (#146).
 export const listFeedback = (db: D1Database) =>
   all<FeedbackRow>(
     db,
-    "SELECT id, text, status, priority, issue_number, issue_url, reply, handled_at, created_at FROM app_feedback ORDER BY id DESC LIMIT 50",
+    `SELECT ${FEEDBACK_COLUMNS} FROM app_feedback WHERE source_instance IS NULL OR status = 'approved' ORDER BY id DESC LIMIT 50`,
   );
 
 // The climber's notes to the coach, newest first, for the app.
@@ -784,10 +790,10 @@ export async function editFeedback(db: D1Database, id: unknown, body: unknown) {
   const hasPriority = typeof body === "object" && body !== null && "priority" in body;
   const row = hasPriority
     ? await db
-        .prepare("UPDATE app_feedback SET text = ?, priority = ? WHERE id = ? AND status = 'new' RETURNING id")
+        .prepare("UPDATE app_feedback SET text = ?, priority = ? WHERE id = ? AND status = 'new' AND source_instance IS NULL RETURNING id")
         .bind(text, parseFeedbackPriority(body), id)
         .first()
-    : await db.prepare("UPDATE app_feedback SET text = ? WHERE id = ? AND status = 'new' RETURNING id").bind(text, id).first();
+    : await db.prepare("UPDATE app_feedback SET text = ? WHERE id = ? AND status = 'new' AND source_instance IS NULL RETURNING id").bind(text, id).first();
   if (row) return;
   if (await db.prepare("SELECT id FROM app_feedback WHERE id = ?").bind(id).first()) throw new BadRequest("Only feedback waiting for review can be edited");
   throw new NotFound(`Feedback ${id} not found`);
@@ -795,7 +801,7 @@ export async function editFeedback(db: D1Database, id: unknown, body: unknown) {
 
 export async function deleteFeedback(db: D1Database, id: unknown) {
   if (!Number.isInteger(id)) throw new BadRequest("id is required (integer)");
-  const row = await db.prepare("DELETE FROM app_feedback WHERE id = ? RETURNING id").bind(id).first();
+  const row = await db.prepare("DELETE FROM app_feedback WHERE id = ? AND source_instance IS NULL RETURNING id").bind(id).first();
   if (!row) throw new NotFound(`Feedback ${id} not found`);
 }
 
@@ -803,7 +809,7 @@ export async function resolveFeedback(db: D1Database, id: unknown, r: FeedbackRe
   if (!Number.isInteger(id)) throw new BadRequest("id is required (integer)");
   const row = await db
     .prepare(
-      "UPDATE app_feedback SET status = ?, issue_number = ?, issue_url = ?, reply = ?, handled_at = ? WHERE id = ? RETURNING id, status, issue_number, issue_url, reply",
+      "UPDATE app_feedback SET status = ?, issue_number = ?, issue_url = ?, reply = ?, handled_at = ? WHERE id = ? AND status <> 'waiting_approval' RETURNING id, status, issue_number, issue_url, reply",
     )
     .bind(r.status, r.issue_number, r.issue_url, r.reply, nowStamp(), id)
     .first();

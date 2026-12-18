@@ -12,7 +12,7 @@ import { Chips, DatePicker, Field, MultiChips, PageHeader, Stepper, range } from
 import { localToday, presetLogDate } from "../dates";
 import { logParts, partMinutes } from "../logParts";
 import { type NoteSuggestions as Suggestions, noteSuggestions } from "../painWords";
-import { type Injury, type Readiness, SESSION_TYPES, type Session, type TodayView, typeLabel } from "../types";
+import { type Injury, type Readiness, formTypes, type Session, type TodayView, typeLabel } from "../types";
 import { gradeHint, parseGrade } from "../../worker/grades";
 import { type KnownGym } from "../../worker/gyms";
 import { isHardSession } from "../../worker/readiness";
@@ -193,9 +193,9 @@ function SessionForm({ session, presetDate, draftKey, onDiscard }: FormProps) {
         </Field>
         <Field label="What">
           {session ? (
-            <Chips wrap options={SESSION_TYPES} value={type} onChange={(v) => pickTypes(v ? [v] : [])} />
+            <Chips wrap options={formTypes(session ? [session.type] : [])} value={type} onChange={(v) => pickTypes(v ? [v] : [])} />
           ) : (
-            <MultiChips options={SESSION_TYPES} value={types} onChange={pickTypes} />
+            <MultiChips options={formTypes()} value={types} onChange={pickTypes} />
           )}
         </Field>
         {isClimbingType(climbType) && (

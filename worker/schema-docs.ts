@@ -63,7 +63,7 @@ export const COLUMN_DOCS: Record<string, Record<string, string>> = {
     updated_at: "when the session was last edited after logging (UTC timestamp); NULL = never edited",
     plan_id:
       "references plan.id: pinned link to the planned entry this session was (e.g. done on another day); NULL = matched automatically by date and type at read time. Cleared when that plan entry is deleted or replaced by set_plan",
-    tags: "optional style tags (boulder/board/lead/toprope only), comma-separated in this order: crimpy, open-hand, slab, vertical, overhang, board, technique, projecting, volume; NULL = untagged. Weights finger load together with the type (worker/tags.ts)",
+    tags: "optional style tags (boulder/board/lead/toprope only), comma-separated in this order: crimpy, open-hand, slab, vertical, overhang, board, technique, projecting, volume, endurance; NULL = untagged. Weights finger load together with the type (worker/tags.ts)",
     outdoor: "1 = climbed outdoors (crag, boulders), 0 = indoors (default; all sessions before this column existed). Only climbing types (boulder/board/lead/toprope) can be 1",
     gym: "where the session was done: a gym name for indoor sessions, a location (crag, boulders) for outdoor ones, free text (#48, #120); gyms and locations are suggested separately. The app offers previously used names and reuses the stored spelling when the same name is typed with different case or spacing. NULL = not given",
   },
@@ -169,7 +169,7 @@ export const COLUMN_DOCS: Record<string, Record<string, string>> = {
   app_feedback: {
     id: "row id",
     text: "the feedback as typed (private: never copied into the public repo)",
-    status: "'new' | 'filed' (became issue_number) | 'duplicate' (already covered by issue_number) | 'declined'",
+    status: "'new' | 'filed' (became issue_number) | 'duplicate' (already covered by issue_number) | 'declined' | 'waiting_approval' (sent from another instance, ignored by the review until approved) | 'approved'",
     priority: "'P0' | 'P1' | 'P2' picked in the app (the review files the issue with it); NULL = not picked, the review decides",
     issue_number: "GitHub issue it was filed as or is a duplicate of; NULL otherwise",
     issue_url: "that issue's link",
@@ -177,6 +177,8 @@ export const COLUMN_DOCS: Record<string, Record<string, string>> = {
     handled_at: "when Claude resolved it (UTC timestamp)",
     client_id: CLIENT_ID,
     created_at: CREATED_AT,
+    source_instance: "NULL = typed in this app; else the id of the instance it was sent from (e.g. u2), set by configuration",
+    source_name: "display name of that instance; NULL for this app's own items",
   },
   climber_notes: {
     id: "row id",
