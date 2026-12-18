@@ -10,6 +10,7 @@ import { type HistoryView, type WeekLoad, typeLabel } from "../types";
 import { FEELING, SLEEP_QUALITY } from "./Today";
 import { loadChange, pctChange } from "../loadChange";
 import { baselineNote } from "../progress";
+import { groupDates } from "../historyGroups";
 
 export default function History() {
   const today = localToday();
@@ -70,7 +71,24 @@ export default function History() {
           Nothing logged in the last 8 weeks. <a className="link" href="#/log">Log a session</a> and it shows up here.
         </p>
       )}
-      {dates.map((date) => {
+      {groupDates(dates, today).map((g) => {
+        const days = g.dates.map(renderDay);
+        if (g.kind === "recent") return days;
+        const count = g.dates.reduce((n, d) => n + data.sessions.filter((s) => s.date === d).length, 0);
+        return (
+          <details key={g.key} className="history-group">
+            <summary>
+              {g.label} <span className="muted small">· {count} {count === 1 ? "session" : "sessions"}</span>
+            </summary>
+            {days}
+          </details>
+        );
+      })}
+    </div>
+  );
+
+  function renderDay(date: string) {
+        if (!data) return null;
         const c = data.checkins.find((x) => x.date === date);
         const sessions = data.sessions.filter((s) => s.date === date);
         const hangs = data.hangs.filter((h) => h.date === date);
@@ -131,9 +149,7 @@ export default function History() {
             ))}
           </section>
         );
-      })}
-    </div>
-  );
+  }
 }
 
 // Stacked bars per week: finger load (bottom) + everything else (top). Tap a week for its numbers.

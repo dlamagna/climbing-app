@@ -1450,3 +1450,7 @@ mark {
 .load-change.flat {
   color: var(--muted);
 }
+
+/* History: collapsed month / year groups (#171) */
+.history-group { margin: 8px 0; }
+.history-group > summary { cursor: pointer; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-weight: 600; }
