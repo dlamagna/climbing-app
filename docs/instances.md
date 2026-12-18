@@ -115,6 +115,11 @@ It exports the database to `.instances/exports/` first, then asks you to type th
 Worker and the database. If the export fails, nothing is deleted. In a script, pass `--confirm u2` instead
 of typing. Give the person their export if they want it, then delete your copy.
 
+These exports are whole-database SQL dumps, so they include the saved routine trigger (table `_routine_secrets`),
+which the in-app export leaves out. If you keep a dump, treat it as holding a secret: delete it when done, and
+have the person generate a new token for their routine's API trigger (which invalidates the old one) if a dump
+may have been shared or kept.
+
 To restore an export into a new database, see Cloudflare's
 [D1 import and export](https://developers.cloudflare.com/d1/best-practices/import-export-data/) page.
 

@@ -174,7 +174,7 @@ activity shows the last automatic start and can also start either routine by han
 
 **From the app (the coach review only):** on the Coach tab, *Automatic reviews* has the steps, the routine prompt
 to copy, and a form for the routine's API trigger URL and token, with a test button and a way to remove it. They
-are saved in your copy's database, never exported or readable through the connector, and only Anthropic routine
+are saved in your copy's database, left out of the app's data export and not readable through the connector, and only Anthropic routine
 URLs are accepted. Worker secrets, below, take priority when both are set.
 
 For each routine, open it at [claude.ai/code/routines](https://claude.ai/code/routines), add an

@@ -5,8 +5,8 @@
 import { COACH_OFF_MESSAGE, coachEnabled } from "./coachSwitch";
 import { BadRequest } from "./errors";
 
-// The URL the routine's API trigger shows. Anything else is refused, so the token only goes to Anthropic.
-export const FIRE_URL = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/;
+import { FIRE_URL } from "./fireUrl";
+export { FIRE_URL };
 
 const MAX_TOKEN = 500;
 
@@ -23,7 +23,7 @@ export function parseTrigger(body: unknown): { url: string; token: string } {
   if (!FIRE_URL.test(url)) {
     throw new BadRequest("That isn't a routine trigger URL. It looks like https://api.anthropic.com/v1/claude_code/routines/trig_.../fire");
   }
-  if (!token || token.length > MAX_TOKEN || /\s/.test(token)) throw new BadRequest("Paste the token shown with the trigger URL.");
+  if (token.length > MAX_TOKEN || !/^[\x21-\x7E]+$/.test(token)) throw new BadRequest("Paste the token shown with the trigger URL.");
   return { url, token };
 }
 

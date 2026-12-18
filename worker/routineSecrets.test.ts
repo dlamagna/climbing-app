@@ -24,7 +24,7 @@ function d1(db: DatabaseSync): D1Database {
 }
 
 const URL_OK = "https://api.anthropic.com/v1/claude_code/routines/trig_saved1/fire";
-const TOKEN = "sk-ant-oat01-saved-secret";
+const TOKEN = "t".repeat(24); // low entropy on purpose: the secret scanner must not flag it
 let sqlite: DatabaseSync;
 let env: Env;
 

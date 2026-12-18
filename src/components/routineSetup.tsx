@@ -4,6 +4,8 @@
 import { useState } from "react";
 import { ROUTINE_PROMPT_TEXT } from "../../worker/coachTopics";
 import { sendNow, toast, useApi } from "../api";
+import { FIRE_URL } from "../../worker/fireUrl";
+import { copy } from "./addCoach";
 import { Card } from "./ui";
 
 export interface RoutineSetupStatus {
@@ -12,9 +14,7 @@ export interface RoutineSetupStatus {
 }
 
 const ROUTINES_URL = "https://claude.ai/code/routines";
-const TRIGGER_URL = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/;
-
-export const validTriggerUrl = (s: string) => TRIGGER_URL.test(s.trim());
+export const validTriggerUrl = (s: string) => FIRE_URL.test(s.trim());
 
 const offline = (e: unknown) => (e instanceof TypeError ? "You're offline, so that couldn't be done." : (e as Error).message);
 
@@ -98,14 +98,7 @@ export function RoutineSetup() {
           <button
             type="button"
             className="btn block"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(ROUTINE_PROMPT_TEXT);
-                toast("Prompt copied");
-              } catch {
-                toast("Couldn't copy. Select the text instead");
-              }
-            }}
+            onClick={async () => (await copy(ROUTINE_PROMPT_TEXT, "Prompt")) || toast("Couldn't copy. Select the text instead")}
           >
             Copy the routine prompt
           </button>

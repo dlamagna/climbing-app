@@ -61,6 +61,20 @@ describe("fireRoutine", () => {
     await expect(fireRoutine(env, "review", 1_000_002)).rejects.toThrow(/Couldn't reach Claude/);
   });
 
+  it("words rejections by where the trigger was set", async () => {
+    const { fireError } = await import("./routines");
+    expect(fireError(401, "coach review", "secrets")).toMatch(/worker secret/);
+    expect(fireError(401, "coach review", "app")).toMatch(/Coach → Automatic reviews/);
+    expect(fireError(404, "coach review", "app")).not.toMatch(/worker secret/);
+  });
+
+  it("does not follow redirects with the token", async () => {
+    const seen: RequestInit[] = [];
+    vi.stubGlobal("fetch", async (_u: string, init: RequestInit) => (seen.push(init), new Response("{}")));
+    await fireRoutine(env, "review", 1_000_000);
+    expect(seen[0].redirect).toBe("manual");
+  });
+
   it("says when a routine isn't set up, without calling out", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);

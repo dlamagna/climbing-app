@@ -111,7 +111,7 @@ describe("#149 routine setup API", () => {
       const out = await call("query", { sql: `SELECT * FROM "${name}"` });
       expect(JSON.stringify(out), name).not.toContain(TRIGGER_TOKEN);
     }
-    for (const sql of ["SELECT token FROM _routine_secrets", "select * from _ROUTINE_SECRETS", "WITH x AS (SELECT * FROM \"_routine_secrets\") SELECT * FROM x"]) {
+    for (const sql of ["SELECT token FROM _routine_secrets", "SELECT * FROM _other_internal", "select * from _ROUTINE_SECRETS", "WITH x AS (SELECT * FROM \"_routine_secrets\") SELECT * FROM x"]) {
       expect(JSON.stringify(await call("query", { sql })), sql).not.toContain(TRIGGER_TOKEN);
     }
   });
