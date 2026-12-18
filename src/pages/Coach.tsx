@@ -8,6 +8,7 @@ import { useApi } from "../api";
 import { AddCoach, RunFromChat } from "../components/addCoach";
 import { ClimbingDaysPlanner, CoachQuestions, CoachUpdate, NoteToCoach } from "../components/coach";
 import { CoachActivity } from "../components/coachActivity";
+import { RoutineSetup } from "../components/routineSetup";
 import { MissedReview } from "../components/missedReview";
 import { StepList } from "../components/StepList";
 import { Card, Chips, PageHeader } from "../components/ui";
@@ -107,6 +108,8 @@ export default function Coach() {
         <NoteToCoach onSent={sent.reload} />
         {sent.data && sent.data.length > 0 && <SentNotes notes={sent.data} today={today} />}
       </Card>
+
+      <RoutineSetup />
 
       <CoachActivity />
 

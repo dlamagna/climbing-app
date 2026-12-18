@@ -6,6 +6,8 @@
 
 import type { Env } from "./db";
 import { BadRequest } from "./errors";
+import { isOwnerInstance } from "./instance";
+import { FIRE_URL, savedTrigger } from "./routineSecrets";
 
 export const ROUTINE_NAMES = ["review", "worker"] as const;
 export type RoutineName = (typeof ROUTINE_NAMES)[number];
@@ -15,8 +17,6 @@ const ROUTINES: Record<RoutineName, { label: string; url: keyof Env; token: keyo
   worker: { label: "issue worker", url: "ISSUE_WORKER_FIRE_URL", token: "ISSUE_WORKER_FIRE_TOKEN" },
 };
 
-// The URL the routine's API trigger shows. Anything else is refused, so the token only goes to Anthropic.
-const FIRE_URL = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/;
 
 // Each tap starts a new session (the endpoint has no idempotency key), so a second tap within a minute
 // is refused. Best effort: the memory is per worker instance.
@@ -25,17 +25,30 @@ const lastFired = new Map<RoutineName, number>();
 
 export const isRoutineName = (s: string): s is RoutineName => (ROUTINE_NAMES as readonly string[]).includes(s);
 
-function config(env: Env, name: RoutineName): { url: string; token: string } | null {
+// Worker secrets win (the owner's deployment); otherwise the trigger saved from the app (review only). The issue
+// worker is never available on an added instance, whatever is configured there.
+async function config(env: Env, name: RoutineName): Promise<{ url: string; token: string } | null> {
+  if (name === "worker" && !isOwnerInstance(env)) return null;
   const url = (env[ROUTINES[name].url] as string | undefined)?.trim();
   const token = (env[ROUTINES[name].token] as string | undefined)?.trim();
-  return url && token && FIRE_URL.test(url) ? { url, token } : null;
+  if (url && token && FIRE_URL.test(url)) return { url, token };
+  if (name !== "review" || !env.DB) return null;
+  const saved = await savedTrigger(env.DB).catch(() => null);
+  return saved && FIRE_URL.test(saved.url) ? saved : null;
 }
 
 // Which routines can be run from the app.
-export const routinesAvailable = (env: Env): Record<RoutineName, boolean> => ({
-  review: config(env, "review") !== null,
-  worker: config(env, "worker") !== null,
+export const routinesAvailable = async (env: Env): Promise<Record<RoutineName, boolean>> => ({
+  review: (await config(env, "review")) !== null,
+  worker: (await config(env, "worker")) !== null,
 });
+
+// Where the review's trigger comes from, for the setup form.
+export const reviewSource = async (env: Env): Promise<"secrets" | "app" | null> => {
+  const url = (env.COACH_REVIEW_FIRE_URL ?? "").trim();
+  if (url && (env.COACH_REVIEW_FIRE_TOKEN ?? "").trim() && FIRE_URL.test(url)) return "secrets";
+  return (await config(env, "review")) ? "app" : null;
+};
 
 export const APP_START_TEXT = "Started from the app (Coach → Coach activity).";
 
@@ -46,8 +59,8 @@ export async function fireRoutine(
   text = APP_START_TEXT,
 ): Promise<{ session_url: string | null }> {
   const { label } = ROUTINES[name];
-  const cfg = config(env, name);
-  if (!cfg) throw new BadRequest(`The ${label} isn't set up to run from the app (see the README).`);
+  const cfg = await config(env, name);
+  if (!cfg) throw new BadRequest(`The ${label} isn't set up to run from the app (set it up under Coach, or see the README).`);
   const last = lastFired.get(name);
   if (last !== undefined && now - last < COOLDOWN_MS) throw new BadRequest(`The ${label} was started less than a minute ago.`);
   lastFired.set(name, now);

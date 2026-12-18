@@ -203,6 +203,7 @@ function readOnlySql(sql: string): string {
   if (/\b(insert|update|delete|drop|alter|create|replace|attach|detach|pragma|vacuum|reindex)\b/i.test(s)) {
     throw new Error("Query looks like it modifies data; only reads are allowed.");
   }
+  if (/_routine_secrets/i.test(s)) throw new Error("That table holds secrets and can't be queried.");
   return s;
 }
 

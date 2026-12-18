@@ -13,11 +13,11 @@ beforeEach(() => resetCooldowns());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("routinesAvailable", () => {
-  it("lists only routines with a valid trigger URL and a token", () => {
-    expect(routinesAvailable(env)).toEqual({ review: true, worker: false });
-    expect(routinesAvailable({} as unknown as Env)).toEqual({ review: false, worker: false });
+  it("lists only routines with a valid trigger URL and a token", async () => {
+    expect(await routinesAvailable(env)).toEqual({ review: true, worker: false });
+    expect(await routinesAvailable({} as unknown as Env)).toEqual({ review: false, worker: false });
     const bad = { ...env, COACH_REVIEW_FIRE_URL: "https://example.com/v1/claude_code/routines/trig_abc/fire" } as unknown as Env;
-    expect(routinesAvailable(bad).review).toBe(false);
+    expect((await routinesAvailable(bad)).review).toBe(false);
   });
 
   it("knows the routine names", () => {

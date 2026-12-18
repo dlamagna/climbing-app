@@ -7,8 +7,9 @@ data is never mixed. Your own deployment is not touched.
 Instances are named by opaque ids: `u2`, `u3`, and so on. Never use a person's name, and never commit or
 post an instance's URL.
 
-An instance has no GitHub token and no routine secrets, so it starts no coach review, issue triage or issue
-worker.
+An instance has no GitHub token and no routine secrets, so it starts no issue triage or issue worker, and no
+coach review until its user saves a routine trigger in the app (Coach tab, *Automatic reviews*). The issue worker
+is never offered on an instance.
 
 As the account owner you can read every instance's database. Tell the person this before they start
 logging.
