@@ -143,7 +143,7 @@ async function startWorker(env: Env, now: Date): Promise<boolean> {
 
 // Called after every successful write. Returns which routines it tried to start (for tests).
 export async function startAfterWrite(env: Env, now = new Date(), doneTimerKey?: string): Promise<RoutineName[]> {
-  const available = routinesAvailable(env);
+  const available = await routinesAvailable(env);
   if (!available.review || !(await coachEnabled(env.DB))) return [];
   const tried: RoutineName[] = [];
   if (await startReview(env, now, doneTimerKey)) tried.push("review");
@@ -217,7 +217,7 @@ async function missedReview(db: D1Database, now: Date): Promise<AutoStartStatus[
 
 // For the Coach tab's coach activity.
 export async function autoStartStatus(env: Env, now = new Date()): Promise<AutoStartStatus> {
-  const available = routinesAvailable(env);
+  const available = await routinesAvailable(env);
   const status: AutoStartStatus = { enabled: available.review, worker: available.review && available.worker, last: null, missed: null, running: [] };
   if (!status.enabled || !(await coachEnabled(env.DB))) return { ...status, enabled: false, worker: false };
   status.last = await env.DB

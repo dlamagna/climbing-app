@@ -7,7 +7,7 @@ import { sendNow, toast, useApi } from "../api";
 import { CONNECTOR_NAME, type ConnectorStatus, claudeConnectorLink } from "../connector";
 import { Card } from "./ui";
 
-async function copy(text: string, what: string): Promise<boolean> {
+export async function copy(text: string, what: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     toast(`${what} copied`);

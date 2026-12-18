@@ -4,8 +4,9 @@ import { COLUMN_DOCS, SCHEMA_NOTES, TABLE_DOCS } from "./schema-docs";
 type Row = Record<string, unknown>;
 
 // SQLite's own tables, D1's migration bookkeeping and Cloudflare's internal tables (_cf_KV, which
-// D1 refuses to read) are not user data.
-const INTERNAL_TABLE = /^(sqlite_|d1_|_cf_)/;
+// D1 refuses to read) are not user data. Neither is any table starting with "_": those hold secrets (the saved
+// routine trigger token, worker/routineSecrets.ts) and are left out of exports and get_schema.
+const INTERNAL_TABLE = /^(sqlite_|d1_|_)/;
 
 export const isUserTable = (name: string) => !INTERNAL_TABLE.test(name);
 

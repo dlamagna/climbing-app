@@ -29,7 +29,8 @@ import { BadRequest, NotFound } from "./errors";
 import { withIssueStatus } from "./github";
 import { isOwnerInstance } from "./instance";
 import { feedbackService, ownerRows, unwrap } from "./sharedFeedback";
-import { isRoutineName, routinesAvailable } from "./routines";
+import { isRoutineName, reviewSource, routinesAvailable } from "./routines";
+import { removeTrigger, saveTrigger } from "./routineSecrets";
 import { autoStartStatus, startAfterWrite, startFromApp } from "./autoStart";
 import { buildExport, exportFilename, quoteIdent, toCsv, userTables } from "./export";
 import {
@@ -463,7 +464,7 @@ api.get("/coach/runs", async (c) =>
 const connectorStatus = async (env: Env) => ({
   enabled: await coachEnabled(env.DB),
   used: await connectorUsed(env.DB),
-  automatic: routinesAvailable(env).review,
+  automatic: (await routinesAvailable(env)).review,
   triage: isOwnerInstance(env),
 });
 api.get("/coach/connector", async (c) => c.json(await connectorStatus(c.env)));
@@ -482,13 +483,29 @@ api.get("/coach/connector/url", (c) => {
 // Start the coach review or the issue worker now, from Coach → Coach activity (needs the routine's
 // API trigger secrets; see worker/routines.ts). The same triggers start them after a logged session.
 api.get("/coach/routines", async (c) =>
-  c.json((await coachEnabled(c.env.DB)) ? routinesAvailable(c.env) : { review: false, worker: false }),
+  c.json((await coachEnabled(c.env.DB)) ? await routinesAvailable(c.env) : { review: false, worker: false }),
 );
 api.post("/coach/routines/:name/run", async (c) => {
   const name = c.req.param("name");
   if (!isRoutineName(name)) throw new NotFound(`No routine "${name}"`);
   return c.json(await startFromApp(c.env, name));
 });
+
+// Automatic reviews set up from the app (worker/routineSecrets.ts): the routine's trigger URL and token are
+// saved in this copy's database. The token is never returned. "source" says where the trigger comes from:
+// worker secrets (the owner's deployment) or the form.
+const routineSetup = async (env: Env) => ({ source: await reviewSource(env), triage: isOwnerInstance(env) });
+api.get("/coach/routine-setup", async (c) => c.json(await routineSetup(c.env)));
+api.put("/coach/routine-setup", async (c) => {
+  await saveTrigger(c.env.DB, await c.req.json());
+  return c.json(await routineSetup(c.env));
+});
+api.delete("/coach/routine-setup", async (c) => {
+  await removeTrigger(c.env.DB);
+  return c.json(await routineSetup(c.env));
+});
+// The test button starts one review, the same as Run now.
+api.post("/coach/routine-setup/test", async (c) => c.json(await startFromApp(c.env, "review")));
 
 // Climbing days picked with Today's "Plan my climbing days" button (#56): { days: [dates], note }.
 api.put("/coach/climbing-days", async (c) => {

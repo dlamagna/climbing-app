@@ -7,8 +7,9 @@ data is never mixed. Your own deployment is not touched.
 Instances are named by opaque ids: `u2`, `u3`, and so on. Never use a person's name, and never commit or
 post an instance's URL.
 
-An instance has no GitHub token and no routine secrets, so it starts no coach review, issue triage or issue
-worker.
+An instance has no GitHub token and no routine secrets, so it starts no issue triage or issue worker, and no
+coach review until its user saves a routine trigger in the app (Coach tab, *Automatic reviews*). The issue worker
+is never offered on an instance.
 
 As the account owner you can read every instance's database. Tell the person this before they start
 logging.
@@ -113,6 +114,11 @@ npm run instance:remove -- u2
 It exports the database to `.instances/exports/` first, then asks you to type the id before it deletes that
 instance's feedback from your own database (see [Shared feedback](#shared-feedback)), the Worker and the database. If the export fails, nothing is deleted. In a script, pass `--confirm u2` instead
 of typing. Give the person their export if they want it, then delete your copy.
+
+These exports are whole-database SQL dumps, so they include the saved routine trigger (table `_routine_secrets`),
+which the in-app export leaves out. If you keep a dump, treat it as holding a secret: delete it when done, and
+have the person generate a new token for their routine's API trigger (which invalidates the old one) if a dump
+may have been shared or kept.
 
 To restore an export into a new database, see Cloudflare's
 [D1 import and export](https://developers.cloudflare.com/d1/best-practices/import-export-data/) page.

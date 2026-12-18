@@ -19,7 +19,7 @@ function migratedDb(stripComments = false): DatabaseSync {
   return db;
 }
 
-const INTERNAL = /^(sqlite_|d1_|_cf_)/;
+const INTERNAL = /^(sqlite_|d1_|_)/;
 
 function actualSchema(db: DatabaseSync): Record<string, string[]> {
   const tables = db

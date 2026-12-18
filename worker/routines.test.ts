@@ -13,11 +13,11 @@ beforeEach(() => resetCooldowns());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("routinesAvailable", () => {
-  it("lists only routines with a valid trigger URL and a token", () => {
-    expect(routinesAvailable(env)).toEqual({ review: true, worker: false });
-    expect(routinesAvailable({} as unknown as Env)).toEqual({ review: false, worker: false });
+  it("lists only routines with a valid trigger URL and a token", async () => {
+    expect(await routinesAvailable(env)).toEqual({ review: true, worker: false });
+    expect(await routinesAvailable({} as unknown as Env)).toEqual({ review: false, worker: false });
     const bad = { ...env, COACH_REVIEW_FIRE_URL: "https://example.com/v1/claude_code/routines/trig_abc/fire" } as unknown as Env;
-    expect(routinesAvailable(bad).review).toBe(false);
+    expect((await routinesAvailable(bad)).review).toBe(false);
   });
 
   it("knows the routine names", () => {
@@ -59,6 +59,20 @@ describe("fireRoutine", () => {
       throw new TypeError("network");
     });
     await expect(fireRoutine(env, "review", 1_000_002)).rejects.toThrow(/Couldn't reach Claude/);
+  });
+
+  it("words rejections by where the trigger was set", async () => {
+    const { fireError } = await import("./routines");
+    expect(fireError(401, "coach review", "secrets")).toMatch(/worker secret/);
+    expect(fireError(401, "coach review", "app")).toMatch(/Coach → Automatic reviews/);
+    expect(fireError(404, "coach review", "app")).not.toMatch(/worker secret/);
+  });
+
+  it("does not follow redirects with the token", async () => {
+    const seen: RequestInit[] = [];
+    vi.stubGlobal("fetch", async (_u: string, init: RequestInit) => (seen.push(init), new Response("{}")));
+    await fireRoutine(env, "review", 1_000_000);
+    expect(seen[0].redirect).toBe("manual");
   });
 
   it("says when a routine isn't set up, without calling out", async () => {
