@@ -85,6 +85,10 @@ describe("#145 ids and config", () => {
       { binding: "DB", database_name: "climbing-u2", database_id: "id-u2", migrations_dir: "../migrations" },
     ]);
     expect(config.main).toBe("../worker/index.ts");
+    // #146: feedback goes to the owner's Worker through one named entrypoint; the instance's identity is configuration.
+    expect(config.services).toEqual([
+      { binding: "FEEDBACK", service: "climbing-app", entrypoint: "FeedbackBridge", props: { instance: "u2", name: "User 2" } },
+    ]);
     expect(config.assets).toEqual({ ...base.assets, directory: "../dist" });
     const text = JSON.stringify(config);
     expect(text).not.toContain("GITHUB");

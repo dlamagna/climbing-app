@@ -135,3 +135,12 @@ same ones. The figures can change; check
 
 When a daily limit is used up, requests fail for everyone until it resets at 00:00 UTC. D1 Time Travel
 (README, *Export and backup*) works per database: `npx wrangler d1 time-travel info climbing-u2`.
+
+## Shared feedback
+
+An added instance has no feedback of its own: its feedback page reads and writes the owner's database through a
+Cloudflare service binding (`FEEDBACK`, to the owner's Worker entrypoint `FeedbackBridge`). The binding exposes
+four operations (list, add, edit, remove) and nothing else. Which instance an item comes from is the binding's
+`props` in the generated config, never something the app sends. Items from added instances are stored as
+`waiting_approval` and ignored by the owner's review until approved. Deploy the owner's Worker before the
+instances: a binding to an entrypoint that isn't deployed yet is refused.

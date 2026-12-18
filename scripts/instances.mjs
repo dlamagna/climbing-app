@@ -71,6 +71,9 @@ export function instanceConfig(base, id, databaseId) {
     ...Object.fromEntries(SHARED_KEYS.filter((k) => k in base).map((k) => [k, base[k]])),
     assets: { ...base.assets, directory: up(base.assets.directory) },
     vars: { INSTANCE_ID: id },
+    // The owner's feedback (#146): a service binding to the owner's Worker, which exposes only feedback operations.
+    // Who the instance is comes from here, never from the app.
+    services: [{ binding: "FEEDBACK", service: base.name, entrypoint: "FeedbackBridge", props: { instance: id, name: `User ${id.slice(1)}` } }],
     d1_databases: [{ binding: d1.binding, database_name: database, database_id: databaseId, migrations_dir: up(d1.migrations_dir) }],
   };
 }

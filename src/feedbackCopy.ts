@@ -1,4 +1,4 @@
-// What the app says happens to feedback. Only the owner's deployment turns it into GitHub issues (#148):
+// What the app says happens to feedback (everything sent is visible to the other users, #146). Only the owner's deployment turns it into GitHub issues (#148):
 // added instances have no triage, so nothing there may promise a review or an issue. `triage` is undefined
 // until the server has answered, which reads like an added instance, so nothing is promised too early.
 import type { FeedbackPriority } from "./types";
@@ -16,7 +16,7 @@ const priorities = (hints: [string, string, string]) => (["P0", "P1", "P2"] as c
 
 const TRIAGED: FeedbackCopy = {
   menu: "Bugs and ideas - the coach turns them into GitHub issues",
-  note: "The daily review decides whether it becomes an issue on the app's public GitHub repo. Issues are written in general terms; nothing personal is copied there.",
+  note: "The daily review decides whether it becomes an issue on the app's public GitHub repo. Issues are written in general terms; nothing personal is copied there. What you send is visible to the other users of the app.",
   sent: "Thanks - the coach will look at it in the next daily review",
   waiting: "waiting for review",
   noPriority: "Not picked: the coach decides.",
@@ -30,8 +30,8 @@ const TRIAGED: FeedbackCopy = {
 
 const KEPT: FeedbackCopy = {
   menu: "Bugs and ideas about the app",
-  note: "Saved in this copy of the app. Nothing reviews it automatically or files it as a GitHub issue.",
-  sent: "Feedback saved",
+  note: "Sent to the app's owner and visible to the other users of the app. It waits for approval; nothing reviews it automatically or files it as a GitHub issue. You can edit or delete it until it is approved.",
+  sent: "Feedback sent",
   waiting: "saved",
   noPriority: "Not picked.",
   priorities: priorities(["Blocks daily use.", "Worth doing soon.", "Nice to have."]),

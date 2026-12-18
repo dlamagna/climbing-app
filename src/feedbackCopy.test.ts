@@ -31,6 +31,7 @@ describe("#148 feedback wording", () => {
     const page = render(Feedback);
     expect(page).toContain("The daily review decides whether it becomes an issue on the app&#x27;s public GitHub repo.");
     expect(page).toContain("waiting for review");
+    expect(page).toContain("What you send is visible to the other users of the app.");
     expect(page).toContain("Not picked: the coach decides.");
   });
 
@@ -41,7 +42,8 @@ describe("#148 feedback wording", () => {
     status = answer;
     expect(render(More)).not.toMatch(/GitHub|coach turns/);
     const page = render(Feedback);
-    expect(page).toContain("Nothing reviews it automatically");
+    expect(page).toContain("nothing reviews it automatically");
+    expect(page).toContain("visible to the other users of the app");
     expect(page).not.toMatch(/daily review|waiting for review|coach decides|public GitHub/);
   });
 });

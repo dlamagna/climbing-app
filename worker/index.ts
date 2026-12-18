@@ -28,6 +28,7 @@ import { connectorUrl, connectorUsed } from "./connector";
 import { BadRequest, NotFound } from "./errors";
 import { withIssueStatus } from "./github";
 import { isOwnerInstance } from "./instance";
+import { feedbackService, ownerRows, unwrap } from "./sharedFeedback";
 import { isRoutineName, routinesAvailable } from "./routines";
 import { autoStartStatus, startAfterWrite, startFromApp } from "./autoStart";
 import { buildExport, exportFilename, quoteIdent, toCsv, userTables } from "./export";
@@ -497,14 +498,26 @@ api.put("/coach/climbing-days", async (c) => {
 });
 
 // App feedback (#52): typed in the app, triaged into GitHub issues by the daily coach review.
-api.get("/feedback", async (c) => c.json(await withIssueStatus(c.env, await listFeedback(c.env.DB))));
-api.post("/feedback", async (c) => c.json({ id: await addFeedback(c.env.DB, await c.req.json(), clientId(c)) }));
+// On an added instance the feedback lives in the owner's database, reached through the FEEDBACK binding (#146).
+api.get("/feedback", async (c) =>
+  c.json(isOwnerInstance(c.env) ? await withIssueStatus(c.env, ownerRows(await listFeedback(c.env.DB))) : unwrap(await feedbackService(c.env).list())),
+);
+api.post("/feedback", async (c) => {
+  const body = await c.req.json();
+  if (isOwnerInstance(c.env)) return c.json({ id: await addFeedback(c.env.DB, body, clientId(c)) });
+  return c.json(unwrap(await feedbackService(c.env).add(body, clientId(c))));
+});
 api.put("/feedback/:id", async (c) => {
-  await editFeedback(c.env.DB, Number(c.req.param("id")), await c.req.json());
+  const id = Number(c.req.param("id"));
+  const body = await c.req.json();
+  if (isOwnerInstance(c.env)) await editFeedback(c.env.DB, id, body);
+  else unwrap(await feedbackService(c.env).edit(id, body));
   return c.json({ ok: true });
 });
 api.delete("/feedback/:id", async (c) => {
-  await deleteFeedback(c.env.DB, Number(c.req.param("id")));
+  const id = Number(c.req.param("id"));
+  if (isOwnerInstance(c.env)) await deleteFeedback(c.env.DB, id);
+  else unwrap(await feedbackService(c.env).remove(id));
   return c.json({ ok: true });
 });
 
@@ -583,4 +596,5 @@ api.get("/export", async (c) => {
 
 app.route("/api", api);
 
+export { FeedbackBridge } from "./feedbackBridge";
 export default app;
