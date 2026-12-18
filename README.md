@@ -281,6 +281,8 @@ CI builds it on every push and deploys it to GitHub Pages from `main` (the `demo
 
 ## What's where
 
+For how the pieces fit together, and the planned move to one shared database, see [docs/architecture.md](docs/architecture.md).
+
 | | |
 |---|---|
 | `worker/index.ts` | REST API for the app (bearer `APP_TOKEN`) and MCP routing (`MCP_TOKEN`) |
