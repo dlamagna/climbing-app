@@ -263,6 +263,7 @@ function Runner({ preset, onFinish }: { preset: Preset; onFinish: (r: Result) =>
     if (left <= 3 && lastBeep.current !== key && phases[idx.current].duration > 3) {
       lastBeep.current = key;
       beeper.current.countdown();
+      if (navigator.vibrate) navigator.vibrate(40); // fallback where sound is muted
     }
     setView({ i: idx.current, left, paused: false });
   }
@@ -281,6 +282,7 @@ function Runner({ preset, onFinish }: { preset: Preset; onFinish: (r: Result) =>
   }, []);
 
   function togglePause() {
+    beeper.current.unlock(); // a tap is a fresh chance to unlock audio
     const now = performance.now();
     if (pausedLeft.current === null) {
       pausedLeft.current = endsAt.current - now;

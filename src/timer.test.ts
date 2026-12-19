@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { activeSeconds, buildPhases, doneMessage, rewindTarget, sessionMinutes, totalSeconds } from "./timer";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Beeper, activeSeconds, buildPhases, doneMessage, rewindTarget, sessionMinutes, totalSeconds } from "./timer";
 import type { Preset } from "./types";
 
 const preset: Preset = {
@@ -155,5 +155,50 @@ describe("rewindTarget", () => {
   it("stays on the first phase", () => {
     expect(rewindTarget(0, 0)).toBe(0);
     expect(rewindTarget(0, 5)).toBe(0);
+  });
+});
+
+describe("Beeper", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function fakeContext(state: string) {
+    const node = () => ({ connect: (n: unknown) => n, start: vi.fn(), stop: vi.fn(), gain: { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() }, frequency: {} });
+    const ctx = {
+      state,
+      currentTime: 0,
+      destination: {},
+      resume: vi.fn(() => Promise.resolve()),
+      createOscillator: vi.fn(node),
+      createGain: vi.fn(node),
+      createBuffer: vi.fn(() => ({})),
+      createBufferSource: vi.fn(node),
+    };
+    vi.stubGlobal("AudioContext", function () {
+      return ctx;
+    });
+    return ctx;
+  }
+
+  it("resumes a suspended context before each beep, not just on unlock", () => {
+    const ctx = fakeContext("suspended");
+    const b = new Beeper();
+    b.hang();
+    expect(ctx.resume).toHaveBeenCalled();
+    expect(ctx.createOscillator).toHaveBeenCalled();
+  });
+
+  it("keeps working after unlock hits an error, and never throws from a beep", () => {
+    const ctx = fakeContext("running");
+    ctx.createBufferSource.mockImplementationOnce(() => {
+      throw new Error("nope");
+    });
+    const b = new Beeper();
+    expect(() => b.unlock()).not.toThrow();
+    b.countdown();
+    expect(ctx.createOscillator).toHaveBeenCalledTimes(1);
+    ctx.createOscillator.mockImplementationOnce(() => {
+      throw new Error("nope");
+    });
+    expect(() => b.rest()).not.toThrow();
   });
 });
