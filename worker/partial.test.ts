@@ -119,3 +119,25 @@ describe("against the migrated schema", () => {
     expect(db.prepare(cols).all()).toEqual([{ pain: 2, trend: null, stiffness: null, red_flags: null, note: null }]);
   });
 });
+
+describe("shared database, part 1 (#180)", () => {
+  it("creates the owner and gives pre-existing rows to them", () => {
+    const db = migratedDb();
+    expect(db.prepare("SELECT id, active FROM users").all()).toEqual([{ id: 1, active: 1 }]);
+    db.prepare("INSERT INTO sessions (date, type, duration_min, rpe) VALUES ('2026-01-05', 'gym', 60, 5)").run();
+    expect(db.prepare("SELECT user_id FROM sessions").all()).toEqual([{ user_id: 1 }]);
+  });
+
+  it("keeps rows that existed before the migration, as user 1", () => {
+    const dir = join(import.meta.dirname, "..", "migrations");
+    const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+    const db = new DatabaseSync(":memory:");
+    for (const f of files.filter((f) => f < "0023")) db.exec(readFileSync(join(dir, f), "utf8"));
+    db.prepare("INSERT INTO sessions (date, type, duration_min, rpe) VALUES ('2026-01-05', 'gym', 60, 5)").run();
+    db.prepare("INSERT INTO injuries (body_part, started_on) VALUES ('test part', '2026-01-01')").run();
+    for (const f of files.filter((f) => f >= "0023")) db.exec(readFileSync(join(dir, f), "utf8"));
+    expect(db.prepare("SELECT date, user_id FROM sessions").all()).toEqual([{ date: "2026-01-05", user_id: 1 }]);
+    expect(db.prepare("SELECT user_id FROM injuries").all()).toEqual([{ user_id: 1 }]);
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+});
