@@ -55,38 +55,65 @@ export function clock(s: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-// Web Audio beeps. iOS only allows audio after a user gesture, so call unlock() from the Start tap.
+// Web Audio beeps. iOS only allows audio after a user gesture, so call unlock() from a tap. The context can
+// also be suspended again later (backgrounded page, phone call), so every beep tries to resume it first.
 export class Beeper {
   private ctx: AudioContext | null = null;
+
+  private ensure(): AudioContext | null {
+    try {
+      if (this.ctx && this.ctx.state === "closed") this.ctx = null;
+      this.ctx ??= new AudioContext();
+      // "interrupted" is Safari's state after a call or the lock screen.
+      if (this.ctx.state !== "running") void this.ctx.resume().catch(() => {});
+      return this.ctx;
+    } catch {
+      this.ctx = null;
+      return null;
+    }
+  }
 
   unlock() {
     try {
       // Safari: play through the silent switch, like a workout app would.
       const session = (navigator as { audioSession?: { type: string } }).audioSession;
       if (session) session.type = "playback";
-      this.ctx ??= new AudioContext();
-      void this.ctx.resume();
-      this.beep(1, 1, 0); // a silent blip finishes unlocking on older iOS
     } catch {
-      this.ctx = null;
+      /* not supported */
+    }
+    const ctx = this.ensure();
+    if (!ctx) return;
+    try {
+      // A one-sample silent buffer finishes unlocking on older iOS.
+      const src = ctx.createBufferSource();
+      src.buffer = ctx.createBuffer(1, 1, 22050);
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      /* the context stays; the next beep tries again */
     }
   }
 
   beep(freq: number, ms: number, volume = 0.35) {
-    const ctx = this.ctx;
+    const ctx = this.ensure();
     if (!ctx) return;
-    const t = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0, t);
-    gain.gain.linearRampToValueAtTime(volume, t + 0.01);
-    gain.gain.setValueAtTime(volume, t + ms / 1000 - 0.02);
-    gain.gain.linearRampToValueAtTime(0, t + ms / 1000);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + ms / 1000 + 0.05);
+    try {
+      const t = ctx.currentTime;
+      const dur = ms / 1000;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(volume, t + 0.01);
+      gain.gain.setValueAtTime(volume, t + Math.max(0.01, dur - 0.02));
+      gain.gain.linearRampToValueAtTime(0, t + dur);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.05);
+    } catch {
+      /* a failed beep must not stop the timer */
+    }
   }
 
   countdown = () => this.beep(660, 120);
