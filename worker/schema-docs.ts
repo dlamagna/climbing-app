@@ -20,7 +20,7 @@ const CLIENT_ID =
   "random id sent by the phone for idempotent offline replays; NULL for older rows and rows written via MCP";
 
 export const TABLE_DOCS: Record<string, string> = {
-  users: "the people sharing this database (shared-database epic, #191); user 1 is the owner and holds all pre-existing rows",
+  users: "the people sharing this database (shared-database epic, #191); user 1 is the owner (is_owner = 1), everyone else a member; user 1 holds all pre-existing rows",
   checkins: "one morning check-in per day; values are rough, entered with a few taps",
   sessions: "completed training sessions",
   hang_logs: "written automatically by the hangboard timer, one row per timer run",
@@ -315,4 +315,5 @@ COLUMN_DOCS.users = {
   token_hash: "SHA-256 of the user's app token; NULL until per-user tokens exist (#185)",
   mcp_token_hash: "SHA-256 of the user's connector token; NULL until per-user tokens exist (#185)",
   active: "1 = can sign in, 0 = deactivated",
+  is_owner: "1 = the owner (user 1 only): owner-only features are theirs; 0 = a member (#210)",
 };
