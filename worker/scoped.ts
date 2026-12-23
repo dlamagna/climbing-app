@@ -14,10 +14,18 @@
 //   FROM / JOIN t       becomes  FROM (SELECT * FROM t WHERE user_id = N) AS t   (an alias is kept)
 //   UPDATE / DELETE t   gets     WHERE user_id = N AND (original condition)
 //   INSERT INTO t (...) gets     user_id added to the column list and N to every VALUES tuple or the SELECT list
-// Rejected: tables that are not user tables, quoted identifiers, any comma in a FROM clause, parenthesised table sources,
-// CTE-led writes, CTEs named like user tables, REPLACE (it could delete another user's row by id), several statements, naming user_id in
-// an insert column list or in a SET clause, ON CONFLICT targets without user_id, INSERT without a column list,
-// UPDATE ... FROM, and compound SELECTs feeding an INSERT.
+// Fail closed: anything the rewriter cannot prove it scoped is refused when the statement is prepared. Refused:
+//   - SQL comments (a comment could swallow the appended filter), quoted identifiers, several statements;
+//   - tables without user_id (users, d1_migrations, sqlite_*, pragma_*), named anywhere in the statement;
+//   - any comma in a FROM clause, parenthesised table sources, named windows, table functions other than
+//     json_each / json_tree, CTE-led writes, CTEs named like a table;
+//   - REPLACE and OR REPLACE on any verb (a colliding global id could delete another user's row);
+//   - user_id named in an insert column list or anywhere in a SET list (row-value forms included);
+//   - ON CONFLICT without a target that includes user_id (the one exception is a parent-key target, see
+//     PARENT_KEY_TARGETS); every DO UPDATE is also guarded with user_id;
+//   - INSERT without a column list, UPDATE ... FROM, compound SELECTs feeding an INSERT.
+// After rewriting, a final scan throws if a user table is still a bare identifier outside the generated subqueries.
+// worker/scopedDifferential.test.ts runs every statement the worker prepares, and the hostile ones, against two users.
 
 /** Every table with a user_id column. A schema test (scoped.test.ts) keeps this equal to the migrated schema. */
 export const SCOPED_TABLES: readonly string[] = [
@@ -41,27 +49,30 @@ export const SCOPED_TABLES: readonly string[] = [
 ];
 const SCOPED = new Set(SCOPED_TABLES);
 
-const ALIAS_STOP = new Set(
-  "where on using left right inner cross natural join group order limit union except intersect returning set values window having not and or full outer indexed select".split(" "),
-);
+const ALIAS_STOP_WORDS =
+  "where on using left right inner cross natural join group order limit union except intersect returning set values window having not and or full outer indexed select";
+const ALIAS_STOP = new Set(ALIAS_STOP_WORDS.split(" "));
+const SOURCE_RE = new RegExp(`\\b(from|join)(\\s+)(\\w+)(\\s+(?:as\\s+)?(?!(?:${ALIAS_STOP_WORDS.split(" ").join("|")})\\b)(\\w+))?`, "gi");
 
-// Blank out string literals and comments (same length), and refuse quoted identifiers, so keyword searches cannot be
-// fooled by text and a quoted table name cannot slip past the table check.
+/** Tables that exist but have no user_id: never reachable, and their names may not appear anywhere in a statement. */
+export const UNSCOPED_TABLES: readonly string[] = ["users", "d1_migrations"];
+const UNSCOPED_NAME = /(?<![\w.])(?:users|d1_\w+|sqlite_\w*|pragma_\w+|_cf_\w+)(?![\w])/i;
+/** Table-valued functions a statement may read. Everything else, notably pragma_*, is refused. */
+const TABLE_FUNCTIONS = new Set(["json_each", "json_tree"]);
+/** Upsert targets without user_id that are still safe: the key is a global surrogate parent id, and the DO UPDATE is
+ * guarded with user_id anyway (see below), so a collision with another user's row changes nothing. */
+const PARENT_KEY_TARGETS = new Set(["benchmarks:session_id,name"]);
+
+// Blank out string literals (same length) so keyword searches cannot be fooled by text. Comments and quoted
+// identifiers are refused: a comment could swallow the filter appended to the end of a statement, and a quoted name
+// could hide a table from the checks.
 function mask(sql: string): string {
   let out = "";
   for (let i = 0; i < sql.length; ) {
     const c = sql[i];
     const two = sql.slice(i, i + 2);
-    if (two === "--") {
-      const end = sql.indexOf("\n", i);
-      const stop = end === -1 ? sql.length : end;
-      out += " ".repeat(stop - i);
-      i = stop;
-    } else if (two === "/*") {
-      const end = sql.indexOf("*/", i + 2);
-      const stop = end === -1 ? sql.length : end + 2;
-      out += " ".repeat(stop - i);
-      i = stop;
+    if (two === "--" || two === "/*") {
+      throw new Error("scoped: comments are not allowed in statements");
     } else if (c === "'") {
       let j = i + 1;
       for (;;) {
@@ -89,10 +100,9 @@ interface Edit {
   text: string;
 }
 
-// Index of the first paren-depth-0 match of `re` at or after `from`, or -1.
+// The first paren-depth-0 match of `re` at or after `from`, or null.
 function topLevel(m: string, re: RegExp, from = 0): { index: number; end: number } | null {
   const g = new RegExp(re.source, "gi");
-  g.lastIndex = from;
   let depth = 0;
   for (let i = from; i < m.length; i++) {
     const c = m[i];
@@ -118,12 +128,33 @@ function closeOf(m: string, open: number): number {
 }
 
 const TAIL = /(returning|order\s+by|limit)\b/;
+const UPSERT_TAIL = /(returning|on\s+conflict)\b/;
 
 function applyEdits(sql: string, edits: Edit[]): string {
   let out = sql;
   for (const e of [...edits].sort((a, b) => b.at - a.at || b.end - a.end)) out = out.slice(0, e.at) + e.text + out.slice(e.end);
   return out;
 }
+
+// Names defined by WITH clauses (and nowhere else): `WITH [RECURSIVE] name [(cols)] AS [[NOT] MATERIALIZED] (...) [, ...]`.
+function cteNames(m: string): string[] {
+  const names: string[] = [];
+  for (const w of m.matchAll(/\bwith\b(?:\s+recursive\b)?/gi)) {
+    let p = w.index + w[0].length;
+    for (;;) {
+      const head = /^\s*(\w+)\s*(\([^)]*\))?\s*as\s*(?:not\s+materialized\s*|materialized\s*)?\(/i.exec(m.slice(p));
+      if (!head) throw new Error("scoped: could not read the WITH clause");
+      names.push(head[1].toLowerCase());
+      p = closeOf(m, p + head[0].length - 1) + 1;
+      const comma = /^\s*,/.exec(m.slice(p));
+      if (!comma) break;
+      p += comma[0].length;
+    }
+  }
+  return names;
+}
+
+const isRealTable = (n: string) => SCOPED.has(n) || UNSCOPED_NAME.test(n);
 
 export function scopeSql(original: string, userId: number): string {
   if (!Number.isInteger(userId) || userId < 1) throw new Error("scoped: user id must be a positive integer");
@@ -134,30 +165,34 @@ export function scopeSql(original: string, userId: number): string {
   if (!verb || !["select", "with", "insert", "replace", "update", "delete"].includes(verb)) {
     throw new Error(`scoped: statement type not allowed: ${verb ?? "(empty)"}`);
   }
-  if (verb === "replace" || /^\s*insert\s+or\s+replace\b/i.test(m)) {
-    // REPLACE deletes whatever row collides on a key, and a surrogate id is global, so it could delete another user's row.
+  // REPLACE (and OR REPLACE on any verb) deletes whatever row collides on a key, and a surrogate id is global, so it
+  // could delete another user's row.
+  if (verb === "replace" || /\bor\s+replace\b/i.test(m)) {
     throw new Error("scoped: REPLACE is not allowed, use INSERT ... ON CONFLICT (user_id, ...) DO UPDATE");
   }
   if (verb === "with" && topLevel(m, /(insert|update|delete|replace)\b/)) throw new Error("scoped: CTE-led writes are not supported");
+  if (/\bwindow\b/i.test(m)) throw new Error("scoped: named windows are not supported");
+  // Tables without user_id, system tables and pragma functions are not named anywhere, not even as an alias.
+  if (UNSCOPED_NAME.test(m)) throw new Error("scoped: table is not reachable through a scoped handle");
+  rejectUnscopableSources(m);
   const N = String(userId);
   const edits: Edit[] = [];
-  const ctes = new Set<string>();
-  for (const c of m.matchAll(/(?:\bwith(?:\s+recursive)?|,)\s*(\w+)\s*(?:\([^)]*\))?\s+as\s*(?:not\s+materialized\s*|materialized\s*)?\(/gi)) {
-    if (SCOPED.has(c[1].toLowerCase())) throw new Error(`scoped: a CTE may not be named like a user table (CTE ${c[1]})`);
-    ctes.add(c[1].toLowerCase());
+  const ctes = new Set(cteNames(m));
+  for (const c of ctes) {
+    if (isRealTable(c)) throw new Error(`scoped: a CTE may not be named like a table (CTE ${c})`);
   }
-  rejectUnscopableSources(m);
   const requireScoped = (t: string) => {
     if (!SCOPED.has(t.toLowerCase())) throw new Error(`scoped: table is not reachable through a scoped handle: ${t}`);
   };
 
   // The write target, if any.
   let skipAt = -1; // position of the target table name (not rewritten as a FROM source)
-  const ins = /^\s*(?:insert|replace)\s+(?:or\s+\w+\s+)?into\s+(\w+)\s*(\()?/i.exec(m);
+  const ins = /^\s*insert\s+(?:or\s+\w+\s+)?into\s+(\w+)\s*(\()?/i.exec(m);
   const upd = /^\s*update\s+(?:or\s+\w+\s+)?(\w+)/i.exec(m);
   const del = /^\s*delete\s+from\s+(\w+)/i.exec(m);
   if (ins) {
-    requireScoped(ins[1]);
+    const table = ins[1].toLowerCase();
+    requireScoped(table);
     if (!ins[2]) throw new Error("scoped: INSERT needs a column list");
     const open = ins[0].length - 1;
     const close = closeOf(m, open);
@@ -186,14 +221,7 @@ export function scopeSql(original: string, userId: number): string {
     } else {
       throw new Error("scoped: INSERT needs VALUES or SELECT");
     }
-    for (const c of m.matchAll(/\bon\s+conflict\s*\(([^)]*)\)/gi)) {
-      if (!/\buser_id\b/i.test(c[1])) throw new Error("scoped: ON CONFLICT target must include user_id");
-    }
-    const doUpd = topLevel(m, /do\s+update\s+set\b/, p);
-    if (doUpd) {
-      const stop = topLevel(m, /(where|returning)\b/, doUpd.end);
-      if (/\buser_id\s*=/i.test(m.slice(doUpd.end, stop ? stop.index : m.length))) throw new Error("scoped: do not set user_id");
-    }
+    upserts(m, table, p, N, edits);
   } else if (upd) {
     requireScoped(upd[1]);
     const set = topLevel(m, /set\b/, upd[0].length);
@@ -201,30 +229,65 @@ export function scopeSql(original: string, userId: number): string {
     if (topLevel(m, /from\b/, set.end)) throw new Error("scoped: UPDATE ... FROM is not supported");
     const where = topLevel(m, /where\b/, set.end);
     const setEnd = where ? where.index : (topLevel(m, TAIL, set.end)?.index ?? m.length);
-    if (/\buser_id\s*=/i.test(m.slice(set.end, setEnd))) throw new Error("scoped: do not set user_id");
-    addFilter(m, where, set.end, N, edits);
+    // Any mention, so row-value forms such as SET (user_id, x) = (...) are refused too.
+    if (/\buser_id\b/i.test(m.slice(set.end, setEnd))) throw new Error("scoped: do not set user_id");
+    addFilter(m, where, set.end, N, edits, TAIL);
   } else if (del) {
     requireScoped(del[1]);
     skipAt = del[0].length - del[1].length;
-    addFilter(m, topLevel(m, /where\b/, del[0].length), del[0].length, N, edits);
+    addFilter(m, topLevel(m, /where\b/, del[0].length), del[0].length, N, edits, TAIL);
   }
 
   // Every other table reference is a read source.
-  for (const r of m.matchAll(/\b(from|join)(\s+)(\w+)(\s+(?:as\s+)?(\w+))?/gi)) {
+  for (const r of m.matchAll(SOURCE_RE)) {
     const name = r[3];
     const nameAt = r.index + r[1].length + r[2].length;
     if (nameAt === skipAt) continue;
-    if (m.slice(nameAt + name.length).trimStart().startsWith("(")) continue; // table-valued function such as json_each(...)
+    if (m.slice(nameAt + name.length).trimStart().startsWith("(")) {
+      if (!TABLE_FUNCTIONS.has(name.toLowerCase())) throw new Error(`scoped: table function not allowed: ${name}`);
+      continue;
+    }
     if (ctes.has(name.toLowerCase())) continue;
     requireScoped(name);
     const aliasWord = r[5] && !ALIAS_STOP.has(r[5].toLowerCase()) ? r[5] : null;
     const end = aliasWord ? r.index + r[0].length : nameAt + name.length;
-    if (/^\s*,/.test(m.slice(end))) throw new Error("scoped: comma joins are not supported, use JOIN");
     edits.push({ at: nameAt, end, text: `(SELECT * FROM ${name} WHERE user_id = ${N}) AS ${aliasWord ?? name}` });
   }
   const out = applyEdits(sql, edits);
   assertNoBareTables(mask(out), N, ctes);
   return out;
+}
+
+// ON CONFLICT clauses of an INSERT. Each needs a target that includes user_id (or is an allowed parent-key target),
+// so a conflict can only ever be with the user's own row, and each DO UPDATE is guarded with user_id regardless.
+function upserts(m: string, table: string, from: number, N: string, edits: Edit[]) {
+  const starts = [...m.slice(from).matchAll(/\bon\s+conflict\b/gi)].map((x) => from + x.index);
+  for (const at of starts) {
+    const head = /^on\s+conflict\s*\(([^)]*)\)\s*(?:where\b[^]*?)?do\s+(nothing|update\s+set\b)/i.exec(m.slice(at));
+    const loose = /^on\s+conflict\s*(?:\(([^)]*)\))?/i.exec(m.slice(at))!;
+    if (!loose[1]) throw new Error("scoped: ON CONFLICT needs a target that includes user_id");
+    const cols = loose[1].split(",").map((c) => c.trim().toLowerCase());
+    if (!cols.includes("user_id") && !PARENT_KEY_TARGETS.has(`${table}:${cols.join(",")}`)) {
+      throw new Error("scoped: ON CONFLICT target must include user_id");
+    }
+    if (!head) throw new Error("scoped: unsupported ON CONFLICT clause");
+    if (/^update/i.test(head[2])) {
+      const setEnd = at + head[0].length;
+      const stop = topLevel(m, UPSERT_TAIL, setEnd);
+      const clauseEnd = stop ? stop.index : m.length;
+      const where = topLevel(m, /where\b/, setEnd);
+      const w = where && where.index < clauseEnd ? where : null;
+      const setPart = m.slice(setEnd, w ? w.index : clauseEnd);
+      if (/\buser_id\b/i.test(setPart)) throw new Error("scoped: do not set user_id");
+      // guard: only the user's own row can be updated
+      if (w) {
+        edits.push({ at: w.end, end: w.end, text: ` user_id = ${N} AND (` });
+        edits.push({ at: clauseEnd, end: clauseEnd, text: ") " });
+      } else {
+        edits.push({ at: clauseEnd, end: clauseEnd, text: ` WHERE user_id = ${N} ` });
+      }
+    }
+  }
 }
 
 // FROM clauses the rewriter cannot scope are refused rather than passed through:
@@ -248,27 +311,32 @@ function rejectUnscopableSources(m: string) {
   }
 }
 
-// Final safety net on the rewritten statement: no user table may still appear as a bare identifier token, except in
-// the accepted places (our own generated subquery, the write target, which is also given user_id by construction).
-// Tokens that are qualified (preceded or followed by a dot, such as sessions.date) are column references, not tables,
-// so they are ignored. A column that happens to share a table's name would fail closed here: rename or alias it.
+// Final safety net on the rewritten statement: no user table may still appear as a bare identifier, except
+//  - inside our own generated subquery, and as the write target (which gets user_id by construction);
+//  - as a column alias after AS (`COUNT(*) AS sessions`, and references to that alias elsewhere in the statement),
+//    unless it directly follows FROM or JOIN, which is a table source and would have been rewritten;
+//  - a CTE name (they cannot be named like a table, so this only matters for names that are not tables).
+// Tokens next to a dot (sessions.date) are column references and are ignored.
 function assertNoBareTables(out: string, N: string, ctes: Set<string>) {
   const rest = out
     .replace(new RegExp(`\\(SELECT \\* FROM \\w+ WHERE user_id = ${N}\\)`, "g"), "(SCOPED)")
-    .replace(/^(\s*(?:insert|replace)\s+(?:or\s+\w+\s+)?into\s+)\w+/i, "$1TARGET")
+    .replace(/^(\s*insert\s+(?:or\s+\w+\s+)?into\s+)\w+/i, "$1TARGET")
     .replace(/^(\s*update\s+(?:or\s+\w+\s+)?)\w+/i, "$1TARGET")
     .replace(/^(\s*delete\s+from\s+)\w+/i, "$1TARGET");
+  const aliases = new Set([...rest.matchAll(/\bas\s+(\w+)/gi)].map((a) => a[1].toLowerCase()));
   for (const t of SCOPED_TABLES) {
     if (ctes.has(t)) continue;
-    const bare = new RegExp(`(?<![.\\w])${t}(?![.\\w])`, "i");
-    // our own alias: "(SCOPED) AS name"
-    const left = rest.replace(new RegExp(`\\(SCOPED\\) AS ${t}\\b`, "gi"), "(SCOPED) AS _");
-    if (bare.test(left)) throw new Error(`scoped: could not scope a reference to ${t}`);
+    const bare = new RegExp(`(?<![.\\w])${t}(?![.\\w])`, "gi");
+    for (const hit of rest.matchAll(bare)) {
+      const before = rest.slice(0, hit.index);
+      if (aliases.has(t) && !/\b(from|join)\s*$/i.test(before)) continue;
+      throw new Error(`scoped: could not scope a reference to ${t}`);
+    }
   }
 }
 
-function addFilter(m: string, where: { index: number; end: number } | null, from: number, N: string, edits: Edit[]) {
-  const tail = topLevel(m, TAIL, where ? where.end : from);
+function addFilter(m: string, where: { index: number; end: number } | null, from: number, N: string, edits: Edit[], tailRe: RegExp) {
+  const tail = topLevel(m, tailRe, where ? where.end : from);
   const tailAt = tail ? tail.index : m.length;
   if (where) {
     edits.push({ at: where.end, end: where.end, text: ` user_id = ${N} AND (` });

@@ -7,7 +7,13 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const dir = import.meta.dirname;
-const RAW = /\bD1Database\b|\bD1PreparedStatement\b|\.DB\b/;
+// The binding can be reached as env.DB, c.env.DB, a destructured { DB }, env["DB"] or through a local alias of any of them,
+// so any DB identifier or bracket access counts. String literals are blanked first so text such as "DB error" is not
+// a hit; the bracket form is checked on the raw code because its key is a string.
+const BRACKET = /\[\s*(["'`])DB\1\s*\]/;
+const NAMES = /\bD1Database\b|\bD1PreparedStatement\b|\bDB\b/;
+const STRING = /(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g;
+const hitsRaw = (src: string) => BRACKET.test(src) || NAMES.test(src.replace(STRING, '""'));
 
 // Bootstrap and compile-time checks that legitimately name the raw types.
 // users.ts looks users up by token before any handle exists, and works on the users table, which has no user_id.
@@ -41,7 +47,7 @@ const LEGACY = new Set([
 const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/.*$/gm, "");
 
 const files = readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && f !== "testkit.ts");
-const touching = files.filter((f) => RAW.test(code(readFileSync(join(dir, f), "utf8"))));
+const touching = files.filter((f) => hitsRaw(code(readFileSync(join(dir, f), "utf8"))));
 
 describe("raw database access (#182)", () => {
   it("only the bootstrap files and the legacy list touch the raw database", () => {
@@ -56,7 +62,11 @@ describe("raw database access (#182)", () => {
 
   it("the guard sees raw access (it is not matching nothing)", () => {
     expect(touching).toContain("index.ts");
-    expect(RAW.test(code("const x = c.env.DB;"))).toBe(true);
-    expect(RAW.test(code("// env.DB in a comment"))).toBe(false);
+    for (const bad of ["const x = c.env.DB;", "const { DB } = c.env;", 'const x = env["DB"];', "const x = env['DB'];", "const db = env.DB;", "function f(db: D1Database) {}", "const { DB: raw } = env;"]) {
+      expect(hitsRaw(code(bad)), bad).toBe(true);
+    }
+    for (const ok of ["// env.DB in a comment", 'throw new Error("DB error");', "const dbName = 1;", "const x = scoped(raw, 1);"]) {
+      expect(hitsRaw(code(ok)), ok).toBe(false);
+    }
   });
 });

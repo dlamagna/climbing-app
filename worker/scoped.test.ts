@@ -2,6 +2,7 @@
 // rows, inserts carry the user's id, and statements that cannot be scoped are rejected.
 import { describe, expect, it } from "vitest";
 import { SCOPED_TABLES, type ScopedDb, scopeSql, scoped } from "./scoped";
+import { REJECTED } from "./scopedHostile";
 import { twoUsers } from "./testkit";
 
 const addSession = (db: ScopedDb, date: string, clientId: string) =>
@@ -123,55 +124,15 @@ describe("scoped handle: isolation", () => {
 
 describe("scoped handle: rejected statements", () => {
   const t = setup();
-  const bad: [string, RegExp][] = [
-    ["SELECT * FROM users", /not reachable/],
-    ["SELECT * FROM d1_migrations", /not reachable/],
-    ["SELECT name FROM sqlite_master", /not reachable/],
-    ["SELECT * FROM sessions, plan", /comma joins/],
-    ["SELECT * FROM sessions s, plan p", /comma joins/],
-    ['SELECT * FROM "users"', /quoted identifiers/],
-    ["SELECT * FROM [users]", /quoted identifiers/],
-    ["UPDATE users SET active = 0", /not reachable/],
-    ["DELETE FROM users", /not reachable/],
-    ["INSERT INTO users (active) VALUES (1)", /not reachable/],
-    ["INSERT INTO sessions (date, user_id) VALUES ('2030-01-01', 1)", /user_id/],
-    ["INSERT INTO sessions VALUES (1)", /column list/],
-    ["INSERT INTO sessions DEFAULT VALUES", /column list/],
-    ["UPDATE sessions SET user_id = 1", /user_id/],
-    ["INSERT INTO profile (key, value) VALUES ('a', 'b') ON CONFLICT (key) DO NOTHING", /ON CONFLICT/],
-    ["INSERT INTO profile (key, value) VALUES ('a', 'b') ON CONFLICT (user_id, key) DO UPDATE SET user_id = 1", /user_id/],
-    ["SELECT 1; DELETE FROM sessions", /one statement/],
-    ["PRAGMA table_info(sessions)", /not allowed/],
-    ["DROP TABLE sessions", /not allowed/],
-    ["UPDATE sessions SET rpe = 1 FROM plan", /UPDATE ... FROM/],
-    ["INSERT INTO sessions (date) SELECT date FROM plan UNION SELECT date FROM plan", /compound/],
-    // fail-closed cases: sources the rewriter cannot scope must be refused, never passed through
-    ["WITH c AS (SELECT 1 AS x) SELECT * FROM c, sessions", /comma/],
-    ["SELECT * FROM json_each('[1]'), sessions", /comma/],
-    ["SELECT * FROM (SELECT 1) x, sessions", /comma/],
-    ["SELECT * FROM sessions JOIN plan ON 1 = 1, injuries", /comma/],
-    ["SELECT * FROM (sessions)", /parenthes/],
-    ["SELECT * FROM plan JOIN (sessions) ON 1 = 1", /parenthes/],
-    ["SELECT * FROM (sessions JOIN injuries ON 1 = 1)", /parenthes/],
-    ["SELECT * FROM ((SELECT 1))", /parenthes/],
-    ["WITH sessions AS (SELECT * FROM sessions) SELECT * FROM sessions", /CTE/],
-    ["INSERT OR REPLACE INTO sessions (id, date) VALUES (1, '2030-01-01')", /REPLACE/],
-    ["REPLACE INTO sessions (id, date) VALUES (1, '2030-01-01')", /REPLACE/],
-    ["WITH x AS (SELECT 1) DELETE FROM sessions", /CTE-led/],
-    ["WITH x AS (SELECT 1) UPDATE sessions SET rpe = 1", /CTE-led/],
-    ["WITH x AS (SELECT 1 AS a) INSERT INTO sessions (date) SELECT a FROM x", /CTE-led/],
-    ["INSERT INTO sessions (date) WITH x AS (SELECT 1 AS a) SELECT a FROM x", /VALUES or SELECT/],
-    ["SELECT * FROM main.sessions", /not reachable/],
-  ];
-  for (const [sql, why] of bad) {
+  for (const [sql, why] of REJECTED) {
     it(`rejects ${sql}`, () => {
       expect(() => t.a.prepare(sql)).toThrow(why);
     });
   }
 
   it("is not fooled by text or comments", () => {
-    expect(() => t.a.prepare("SELECT 'from users' AS x -- join users")).not.toThrow();
-    expect(() => t.a.prepare("SELECT * FROM sessions /* , plan */")).not.toThrow();
+    expect(() => t.a.prepare("SELECT 'from users' AS x")).not.toThrow();
+    expect(() => t.a.prepare("SELECT 'a -- b /* c' AS x FROM sessions")).not.toThrow();
   });
 
   it("allows CTEs and table-valued functions, and scopes the tables they read", async () => {
@@ -194,6 +155,46 @@ describe("scoped handle: rejected statements", () => {
     const del = await t.b.prepare("DELETE FROM sessions WHERE rpe = 5 RETURNING (SELECT COUNT(*) FROM sessions) AS n").all();
     expect(del.results).toHaveLength(1);
     expect(t.countFor("sessions", t.idA)).toBe(1);
+  });
+
+  it("scopes every table of a JOIN chain, and a recursive CTE joined to a user table", async () => {
+    const t = twoUsers();
+    await addSession(t.a, "2030-01-01", "a1");
+    await addSession(t.b, "2030-01-02", "b1");
+    await t.a.prepare("INSERT INTO coach_notes (date, text) VALUES ('2030-01-01', 'mine')").run();
+    await t.b.prepare("INSERT INTO coach_notes (date, text) VALUES ('2030-01-02', 'theirs')").run();
+    const sql = scopeSql("SELECT s.client_id, c.text FROM sessions JOIN coach_notes c ON 1 = 1 JOIN sessions s ON 1 = 1", t.idA);
+    expect(sql.match(/WHERE user_id = /g)).toHaveLength(3);
+    const j = await t.a.prepare("SELECT sessions.client_id, c.text FROM sessions JOIN coach_notes c ON 1 = 1").all();
+    expect(j.results).toEqual([{ client_id: "a1", text: "mine" }]);
+    const r = await t.a
+      .prepare("WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT COUNT(*) AS c FROM r JOIN sessions ON 1 = 1")
+      .first("c");
+    expect(r).toBe(3); // 3 numbers x A's one session; B's does not multiply it
+  });
+
+  it("accepts a column alias named like a table, and rejects it as a source", async () => {
+    const t = twoUsers();
+    await t.a.prepare("UPDATE profile SET value = value").run();
+    await addSession(t.a, "2030-01-01", "a1");
+    await addSession(t.b, "2030-01-02", "b1");
+    const r = await t.a.prepare("SELECT type AS name, COUNT(*) AS sessions FROM sessions GROUP BY type ORDER BY sessions DESC").all();
+    expect(r.results).toEqual([{ name: "boulder", sessions: 1 }]);
+    expect(() => t.a.prepare("SELECT 1 AS sessions FROM users")).toThrow();
+  });
+
+  it("guards DO UPDATE so a collision with another user's row changes nothing", async () => {
+    const t = twoUsers();
+    await addSession(t.b, "2030-01-02", "b1");
+    const bSession = Number(t.table("sessions", t.idB)[0].id);
+    await t.b.prepare("INSERT INTO benchmarks (date, name, value, unit, session_id) VALUES ('2030-01-02', 'hang', 10, 'kg', ?)").bind(bSession).run();
+    const up = `INSERT INTO benchmarks (date, name, value, unit, session_id) VALUES ('2030-02-02', 'hang', 99, 'kg', ?)
+      ON CONFLICT (session_id, name) DO UPDATE SET value = excluded.value`;
+    await t.a.prepare(up).bind(bSession).run(); // A guesses B's session id
+    expect(t.table("benchmarks", t.idB)[0].value).toBe("10");
+    expect(t.countFor("benchmarks", t.idA)).toBe(0);
+    await t.b.prepare(up).bind(bSession).run(); // the owner of the session can update
+    expect(t.table("benchmarks", t.idB)[0].value).toBe("99");
   });
 
   it("needs a positive integer user id", () => {
