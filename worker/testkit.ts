@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { vi } from "vitest";
 import app from "./index";
+import { type ScopedDb, scoped } from "./scoped";
 
 export const APP_TOKEN = "a".repeat(32);
 export const MCP_TOKEN = "m".repeat(32);
@@ -124,5 +125,42 @@ export function testApp(extraEnv: Record<string, unknown> = {}): TestApp {
     },
     rows: (sql, ...params) => sqlite.prepare(sql).all(...params.map(bindable)) as Record<string, unknown>[],
     count: (table) => Number((sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n),
+  };
+}
+
+export interface TwoUsers {
+  sqlite: DatabaseSync;
+  /** The raw database. Tests only: application code never gets one. */
+  raw: D1Database;
+  a: ScopedDb;
+  b: ScopedDb;
+  idA: number;
+  idB: number;
+  /** Rows of a table straight from SQLite (all users unless a user id is given), in id order. */
+  table(name: string, userId?: number): Record<string, unknown>[];
+  /** How many rows of a table belong to a user, straight from SQLite. */
+  countFor(name: string, userId: number): number;
+}
+
+// Two users besides the owner (user 1), each with a scoped handle. Neither is user 1, so a row that lands on the
+// column default shows up as belonging to neither. Pass the sqlite of a testApp() to run them against the real worker.
+export function twoUsers(sqlite: DatabaseSync = migratedSqlite()): TwoUsers {
+  const make = () => Number(sqlite.prepare("INSERT INTO users DEFAULT VALUES").run().lastInsertRowid);
+  const idA = make();
+  const idB = make();
+  const raw = d1Over(sqlite);
+  const table = (name: string, userId?: number) =>
+    (userId === undefined
+      ? sqlite.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all()
+      : sqlite.prepare(`SELECT * FROM ${name} WHERE user_id = ? ORDER BY rowid`).all(userId)) as Record<string, unknown>[];
+  return {
+    sqlite,
+    raw,
+    a: scoped(raw, idA),
+    b: scoped(raw, idB),
+    idA,
+    idB,
+    table,
+    countFor: (name, userId) => table(name, userId).length,
   };
 }
