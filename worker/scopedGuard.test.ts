@@ -10,7 +10,8 @@ const dir = import.meta.dirname;
 const RAW = /\bD1Database\b|\bD1PreparedStatement\b|\.DB\b/;
 
 // Bootstrap and compile-time checks that legitimately name the raw types.
-const ALLOWED = new Set(["scoped.ts", "scoped.typecheck.ts"]);
+// users.ts looks users up by token before any handle exists, and works on the users table, which has no user_id.
+const ALLOWED = new Set(["scoped.ts", "scoped.typecheck.ts", "users.ts"]);
 
 // To be emptied by #183 (REST) and #184 (MCP). Do not add to it.
 const LEGACY = new Set([

@@ -14,7 +14,8 @@
 //   FROM / JOIN t       becomes  FROM (SELECT * FROM t WHERE user_id = N) AS t   (an alias is kept)
 //   UPDATE / DELETE t   gets     WHERE user_id = N AND (original condition)
 //   INSERT INTO t (...) gets     user_id added to the column list and N to every VALUES tuple or the SELECT list
-// Rejected: tables that are not user tables, quoted identifiers, comma joins, several statements, naming user_id in
+// Rejected: tables that are not user tables, quoted identifiers, any comma in a FROM clause, parenthesised table sources,
+// CTE-led writes, CTEs named like user tables, REPLACE (it could delete another user's row by id), several statements, naming user_id in
 // an insert column list or in a SET clause, ON CONFLICT targets without user_id, INSERT without a column list,
 // UPDATE ... FROM, and compound SELECTs feeding an INSERT.
 
@@ -133,12 +134,19 @@ export function scopeSql(original: string, userId: number): string {
   if (!verb || !["select", "with", "insert", "replace", "update", "delete"].includes(verb)) {
     throw new Error(`scoped: statement type not allowed: ${verb ?? "(empty)"}`);
   }
+  if (verb === "replace" || /^\s*insert\s+or\s+replace\b/i.test(m)) {
+    // REPLACE deletes whatever row collides on a key, and a surrogate id is global, so it could delete another user's row.
+    throw new Error("scoped: REPLACE is not allowed, use INSERT ... ON CONFLICT (user_id, ...) DO UPDATE");
+  }
+  if (verb === "with" && topLevel(m, /(insert|update|delete|replace)\b/)) throw new Error("scoped: CTE-led writes are not supported");
   const N = String(userId);
   const edits: Edit[] = [];
   const ctes = new Set<string>();
   for (const c of m.matchAll(/(?:\bwith(?:\s+recursive)?|,)\s*(\w+)\s*(?:\([^)]*\))?\s+as\s*(?:not\s+materialized\s*|materialized\s*)?\(/gi)) {
+    if (SCOPED.has(c[1].toLowerCase())) throw new Error(`scoped: a CTE may not be named like a user table (CTE ${c[1]})`);
     ctes.add(c[1].toLowerCase());
   }
+  rejectUnscopableSources(m);
   const requireScoped = (t: string) => {
     if (!SCOPED.has(t.toLowerCase())) throw new Error(`scoped: table is not reachable through a scoped handle: ${t}`);
   };
@@ -214,7 +222,49 @@ export function scopeSql(original: string, userId: number): string {
     if (/^\s*,/.test(m.slice(end))) throw new Error("scoped: comma joins are not supported, use JOIN");
     edits.push({ at: nameAt, end, text: `(SELECT * FROM ${name} WHERE user_id = ${N}) AS ${aliasWord ?? name}` });
   }
-  return applyEdits(sql, edits);
+  const out = applyEdits(sql, edits);
+  assertNoBareTables(mask(out), N, ctes);
+  return out;
+}
+
+// FROM clauses the rewriter cannot scope are refused rather than passed through:
+//  - a comma anywhere in a FROM clause (a comma join after a CTE, a table function or a subquery would leave the next
+//    table unscoped; the next source is not seen by the FROM/JOIN matcher), and
+//  - a parenthesised source that is not a plain subquery, such as FROM (sessions) or FROM (a JOIN b ...).
+function rejectUnscopableSources(m: string) {
+  if (/\b(?:from|join)\s*\(\s*(?!select\b|with\b|values\b)/i.test(m)) throw new Error("scoped: parenthesised table sources are not supported");
+  for (const f of m.matchAll(/\bfrom\b/gi)) {
+    let depth = 0;
+    for (let i = f.index + 4; i < m.length; i++) {
+      const c = m[i];
+      if (c === "(") depth++;
+      else if (c === ")") {
+        if (--depth < 0) break;
+      } else if (depth === 0) {
+        if (c === ",") throw new Error("scoped: comma joins are not supported, use JOIN");
+        if (/^(where|group|order|limit|union|except|intersect|returning|window|having|on\s+conflict)\b/i.test(m.slice(i)) && !/\w/.test(m[i - 1])) break;
+      }
+    }
+  }
+}
+
+// Final safety net on the rewritten statement: no user table may still appear as a bare identifier token, except in
+// the accepted places (our own generated subquery, the write target, which is also given user_id by construction).
+// Tokens that are qualified (preceded or followed by a dot, such as sessions.date) are column references, not tables,
+// so they are ignored. A column that happens to share a table's name would fail closed here: rename or alias it.
+function assertNoBareTables(out: string, N: string, ctes: Set<string>) {
+  const rest = out
+    .replace(new RegExp(`\\(SELECT \\* FROM \\w+ WHERE user_id = ${N}\\)`, "g"), "(SCOPED)")
+    .replace(/^(\s*(?:insert|replace)\s+(?:or\s+\w+\s+)?into\s+)\w+/i, "$1TARGET")
+    .replace(/^(\s*update\s+(?:or\s+\w+\s+)?)\w+/i, "$1TARGET")
+    .replace(/^(\s*delete\s+from\s+)\w+/i, "$1TARGET");
+  for (const t of SCOPED_TABLES) {
+    if (ctes.has(t)) continue;
+    const bare = new RegExp(`(?<![.\\w])${t}(?![.\\w])`, "i");
+    // our own alias: "(SCOPED) AS name"
+    const left = rest.replace(new RegExp(`\\(SCOPED\\) AS ${t}\\b`, "gi"), "(SCOPED) AS _");
+    if (bare.test(left)) throw new Error(`scoped: could not scope a reference to ${t}`);
+  }
 }
 
 function addFilter(m: string, where: { index: number; end: number } | null, from: number, N: string, edits: Edit[]) {

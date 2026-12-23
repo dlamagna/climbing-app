@@ -145,6 +145,23 @@ describe("scoped handle: rejected statements", () => {
     ["DROP TABLE sessions", /not allowed/],
     ["UPDATE sessions SET rpe = 1 FROM plan", /UPDATE ... FROM/],
     ["INSERT INTO sessions (date) SELECT date FROM plan UNION SELECT date FROM plan", /compound/],
+    // fail-closed cases: sources the rewriter cannot scope must be refused, never passed through
+    ["WITH c AS (SELECT 1 AS x) SELECT * FROM c, sessions", /comma/],
+    ["SELECT * FROM json_each('[1]'), sessions", /comma/],
+    ["SELECT * FROM (SELECT 1) x, sessions", /comma/],
+    ["SELECT * FROM sessions JOIN plan ON 1 = 1, injuries", /comma/],
+    ["SELECT * FROM (sessions)", /parenthes/],
+    ["SELECT * FROM plan JOIN (sessions) ON 1 = 1", /parenthes/],
+    ["SELECT * FROM (sessions JOIN injuries ON 1 = 1)", /parenthes/],
+    ["SELECT * FROM ((SELECT 1))", /parenthes/],
+    ["WITH sessions AS (SELECT * FROM sessions) SELECT * FROM sessions", /CTE/],
+    ["INSERT OR REPLACE INTO sessions (id, date) VALUES (1, '2030-01-01')", /REPLACE/],
+    ["REPLACE INTO sessions (id, date) VALUES (1, '2030-01-01')", /REPLACE/],
+    ["WITH x AS (SELECT 1) DELETE FROM sessions", /CTE-led/],
+    ["WITH x AS (SELECT 1) UPDATE sessions SET rpe = 1", /CTE-led/],
+    ["WITH x AS (SELECT 1 AS a) INSERT INTO sessions (date) SELECT a FROM x", /CTE-led/],
+    ["INSERT INTO sessions (date) WITH x AS (SELECT 1 AS a) SELECT a FROM x", /VALUES or SELECT/],
+    ["SELECT * FROM main.sessions", /not reachable/],
   ];
   for (const [sql, why] of bad) {
     it(`rejects ${sql}`, () => {
@@ -165,6 +182,20 @@ describe("scoped handle: rejected statements", () => {
     expect((await t.a.prepare("SELECT value FROM json_each('[1,2]')").all()).results).toHaveLength(2);
   });
 
+  it("scopes subqueries in SET and RETURNING, with ORDER BY / LIMIT tails", async () => {
+    const t = twoUsers();
+    await addSession(t.a, "2030-01-01", "a1");
+    await addSession(t.b, "2030-01-02", "b1");
+    await t.a.prepare("INSERT INTO coach_notes (date, text) VALUES ('2030-01-01', 'n')").run();
+    const up = await t.a
+      .prepare("UPDATE coach_notes SET text = (SELECT COUNT(*) FROM (SELECT id FROM sessions ORDER BY id LIMIT 5)) RETURNING text, (SELECT COUNT(*) FROM sessions) AS n")
+      .all();
+    expect(up.results).toEqual([{ text: "1", n: 1 }]);
+    const del = await t.b.prepare("DELETE FROM sessions WHERE rpe = 5 RETURNING (SELECT COUNT(*) FROM sessions) AS n").all();
+    expect(del.results).toHaveLength(1);
+    expect(t.countFor("sessions", t.idA)).toBe(1);
+  });
+
   it("needs a positive integer user id", () => {
     expect(() => scoped(t.raw, 0)).toThrow();
     expect(() => scoped(t.raw, 1.5)).toThrow();
@@ -178,6 +209,17 @@ describe("scoped handle: the table list", () => {
     const tables = (t.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map((r) => r.name);
     const withUser = tables.filter((n) => (t.sqlite.prepare(`PRAGMA table_info("${n}")`).all() as { name: string }[]).some((c) => c.name === "user_id"));
     expect([...SCOPED_TABLES].sort()).toEqual(withUser.sort());
+    // schema shape (#192 item 3): every user table has an index led by user_id, or a primary key / unique index including it
+    for (const n of withUser) {
+      const cols = (i: string) => (t.sqlite.prepare(`PRAGMA index_info("${i}")`).all() as { name: string }[]).map((c) => c.name);
+      const idx = (t.sqlite.prepare(`PRAGMA index_list("${n}")`).all() as { name: string; unique: number }[]).map((i) => ({ unique: i.unique === 1, cols: cols(i.name) }));
+      const pk = (t.sqlite.prepare(`PRAGMA table_info("${n}")`).all() as { name: string; pk: number }[]).filter((c) => c.pk).map((c) => c.name);
+      const led = idx.some((i) => i.cols[0] === "user_id") || pk[0] === "user_id";
+      expect(led, `${n} needs an index starting with user_id`).toBe(true);
+      // these are keyed by a surrogate parent id (a session or an injury), which is global, so they cannot collide across users
+      const GLOBAL_PARENT = ["benchmarks:session_id,name", "injury_updates:injury_id,date"];
+      for (const i of idx.filter((i) => i.unique && !GLOBAL_PARENT.includes(`${n}:${i.cols.join()}`))) expect(i.cols, `${n}: unique index without user_id`).toContain("user_id");
+    }
     expect(tables).toContain("users");
     expect(SCOPED_TABLES).not.toContain("users");
   });
