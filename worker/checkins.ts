@@ -19,7 +19,7 @@ export const CHECKIN_COLUMNS = Object.keys(CHECKIN_FIELDS);
 export const checkinPatch = (args: Record<string, unknown>) => pickPatch(CHECKIN_FIELDS, args, ["date"]);
 
 export const checkinUpsertSql = (date: string, values: Record<string, unknown>) =>
-  upsertSql("checkins", { date }, CHECKIN_COLUMNS, values, "updated_at");
+  upsertSql("checkins", { user_id: 1, date }, CHECKIN_COLUMNS, values, "updated_at");
 
 // Creates the day's check-in or changes only the given fields of an existing one. Returns the row.
 export async function upsertCheckinPartial(db: D1Database, date: string, patch: Record<string, unknown>) {

@@ -307,6 +307,7 @@ const USER_ID = "owner of the row: users.id (1 = the owner, the default for rows
 for (const t of [
   "sessions", "hang_logs", "timer_presets", "injuries", "injury_updates", "plan", "coach_notes", "benchmarks",
   "climber_notes", "coach_runs", "coach_questions", "app_feedback", "connector_use", "routine_starts",
+  "checkins", "profile", // user_id added by the natural key rebuild (#181)
 ]) COLUMN_DOCS[t].user_id = USER_ID;
 COLUMN_DOCS.users = {
   id: "user id (1 = the owner)",

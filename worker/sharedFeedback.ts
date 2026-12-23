@@ -77,7 +77,7 @@ export async function bridgeAdd(db: D1Database, src: FeedbackSource, body: unkno
   const row = await db
     .prepare(
       `INSERT INTO app_feedback (text, priority, client_id, status, source_instance, source_name) VALUES (?, ?, ?, '${WAITING_APPROVAL}', ?, ?)
-       ON CONFLICT (client_id) DO NOTHING RETURNING id`,
+       ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id`,
     )
     .bind(text, priority, clientId, src.instance, src.name)
     .first<{ id: number }>();

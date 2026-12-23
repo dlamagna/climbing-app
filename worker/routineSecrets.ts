@@ -33,7 +33,7 @@ export async function saveTrigger(db: D1Database, body: unknown): Promise<void> 
   await db
     .prepare(
       `INSERT INTO _routine_secrets (routine, url, token) VALUES ('review', ?, ?)
-       ON CONFLICT(routine) DO UPDATE SET url = excluded.url, token = excluded.token, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`,
+       ON CONFLICT (user_id, routine) DO UPDATE SET url = excluded.url, token = excluded.token, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`,
     )
     .bind(url, token)
     .run();

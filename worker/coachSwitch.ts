@@ -30,7 +30,7 @@ export async function setCoachEnabled(db: D1Database, on: boolean): Promise<void
   await db
     .prepare(
       `INSERT INTO profile (key, value) VALUES (?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`,
+       ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`,
     )
     .bind(COACH_KEY, on ? `on:${newest?.id ?? 0}` : "off")
     .run();

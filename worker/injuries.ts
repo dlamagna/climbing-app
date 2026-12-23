@@ -96,7 +96,7 @@ export function insertInjury(
   return db
     .prepare(
       `INSERT INTO injuries (body_part, side, description, started_on, resolved_on, session_id, client_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id) DO NOTHING RETURNING id`,
+       VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id`,
     )
     .bind(i.body_part, i.side ?? null, i.description ?? null, startedOn, i.resolved_on ?? null, sessionId, clientId);
 }

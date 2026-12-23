@@ -73,7 +73,7 @@ export async function updateProfile(db: D1Database, values: Record<string, strin
       : db
           .prepare(
             `INSERT INTO profile (key, value) VALUES (?, ?)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+             ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value,
                updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`,
           )
           .bind(key, String(value)),
@@ -125,7 +125,7 @@ export async function insertSession(db: D1Database, s: Session, clientId: string
   const row = await db
     .prepare(
       `INSERT INTO sessions (date, type, duration_min, rpe, max_grade, notes, plan_id, tags, outdoor, gym, client_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id) DO NOTHING RETURNING id`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id`,
     )
     .bind(
       s.date, s.type, s.duration_min, s.rpe, s.max_grade ?? null, s.notes ?? null, s.plan_id ?? null, s.tags ?? null,
