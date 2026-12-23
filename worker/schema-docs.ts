@@ -20,6 +20,7 @@ const CLIENT_ID =
   "random id sent by the phone for idempotent offline replays; NULL for older rows and rows written via MCP";
 
 export const TABLE_DOCS: Record<string, string> = {
+  users: "the people sharing this database (shared-database epic, #191); user 1 is the owner and holds all pre-existing rows",
   checkins: "one morning check-in per day; values are rough, entered with a few taps",
   sessions: "completed training sessions",
   hang_logs: "written automatically by the hangboard timer, one row per timer run",
@@ -300,3 +301,17 @@ export function annotateSchema(statements: string[]): string {
   const body = statements.map((s) => (/^\s*CREATE\s+TABLE\b/i.test(s) ? annotateCreateTable(s) : s.trim()));
   return `-- ${SCHEMA_NOTES}\n\n${body.join(";\n\n")};`;
 }
+
+// Shared database (#180): these tables got a user_id column, and users is new.
+const USER_ID = "owner of the row: users.id (1 = the owner, the default for rows from before the shared database)";
+for (const t of [
+  "sessions", "hang_logs", "timer_presets", "injuries", "injury_updates", "plan", "coach_notes", "benchmarks",
+  "climber_notes", "coach_runs", "coach_questions", "app_feedback", "connector_use", "routine_starts",
+]) COLUMN_DOCS[t].user_id = USER_ID;
+COLUMN_DOCS.users = {
+  id: "user id (1 = the owner)",
+  created_at: CREATED_AT,
+  token_hash: "SHA-256 of the user's app token; NULL until per-user tokens exist (#185)",
+  mcp_token_hash: "SHA-256 of the user's connector token; NULL until per-user tokens exist (#185)",
+  active: "1 = can sign in, 0 = deactivated",
+};
