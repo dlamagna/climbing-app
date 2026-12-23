@@ -138,3 +138,11 @@ test("edits and deletes a History entry", async ({ page }) => {
   await expect(page.getByText(/Nothing logged in the last 8 weeks/)).toBeVisible();
   await expect(entry).toHaveCount(0);
 });
+
+test("History opens on time spent, with finger load still available", async ({ page }) => {
+  await page.goto("/#/history");
+  await expect(page.getByRole("heading", { name: "Weekly hours by type" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Hours by type" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("radio", { name: "Fingers / other" }).click();
+  await expect(page.getByRole("heading", { name: "Weekly training load" })).toBeVisible();
+});
