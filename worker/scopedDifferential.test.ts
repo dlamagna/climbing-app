@@ -71,6 +71,20 @@ describe("scoped handle: differential run", () => {
   seed(t.sqlite, t.idB, BMARK);
   seed(t.sqlite, 1, "owner");
   const before = others(t.sqlite, t.idA);
+  // The same database with nobody else's rows (same ids for A): a scoped statement cannot tell the difference.
+  const solo = twoUsers();
+  seed(solo.sqlite, solo.idA, AMARK);
+  const outcome = async (db: ReturnType<typeof twoUsers>, sql: string, params: unknown[]) => {
+    db.sqlite.exec("SAVEPOINT diff");
+    try {
+      const res = await db.a.prepare(sql).bind(...params).all();
+      return { results: res.results, changes: res.meta?.changes ?? 0 };
+    } catch (e) {
+      return { error: (e as Error).message.replace(/\d+/g, "N") };
+    } finally {
+      db.sqlite.exec("ROLLBACK TO diff; RELEASE diff");
+    }
+  };
 
   async function runAsA(sql: string): Promise<{ refused: boolean; ran: boolean }> {
     let rewritten: string;
@@ -80,6 +94,13 @@ describe("scoped handle: differential run", () => {
       return { refused: true, ran: false };
     }
     const params = Array(Math.max(...[...rewritten.matchAll(/\?(\d+)?/g)].map((m) => (m[1] ? Number(m[1]) : 0)), (rewritten.match(/\?(?!\d)/g) ?? []).length)).fill(1);
+    // Second check: boolean and count leaks. Another user's rows existing or not must not change anything the statement
+    // returns or counts. (Ids of inserted rows are global, so inserts compare their change count only.)
+    const first = await outcome(t, sql, params);
+    const second = await outcome(solo, sql, params);
+    const isInsert = /^\s*insert\b/i.test(sql);
+    const view = (o: Record<string, unknown>) => JSON.stringify(isInsert ? { changes: o.changes, error: o.error } : o);
+    expect(view(first), `result depends on other users' rows: ${sql}`).toBe(view(second));
     t.sqlite.exec("SAVEPOINT diff");
     let ran = false;
     try {
@@ -98,6 +119,11 @@ describe("scoped handle: differential run", () => {
     expect(changed, `another user's rows changed by: ${sql}`).toEqual([]);
     return { refused: false, ran };
   }
+
+  it("the comparison itself notices a statement that can see other users (unscoped)", async () => {
+    const all = (db: ReturnType<typeof twoUsers>) => db.sqlite.prepare("SELECT COUNT(*) AS n FROM sessions").all();
+    expect(JSON.stringify(all(t))).not.toBe(JSON.stringify(all(solo)));
+  });
 
   it("the seed gave every user table a row for each user", () => {
     for (const tb of SCOPED_TABLES) {

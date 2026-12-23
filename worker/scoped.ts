@@ -56,7 +56,7 @@ const SOURCE_RE = new RegExp(`\\b(from|join)(\\s+)(\\w+)(\\s+(?:as\\s+)?(?!(?:${
 
 /** Tables that exist but have no user_id: never reachable, and their names may not appear anywhere in a statement. */
 export const UNSCOPED_TABLES: readonly string[] = ["users", "d1_migrations"];
-const UNSCOPED_NAME = /(?<![\w.])(?:users|d1_\w+|sqlite_\w*|pragma_\w+|_cf_\w+)(?![\w])/i;
+const UNSCOPED_NAME = /(?<!\w)(?:users|d1_\w+|sqlite_\w*|pragma_\w+|_cf_\w+)(?![\w])/i;
 /** Table-valued functions a statement may read. Everything else, notably pragma_*, is refused. */
 const TABLE_FUNCTIONS = new Set(["json_each", "json_tree"]);
 /** Upsert targets without user_id that are still safe: the key is a global surrogate parent id, and the DO UPDATE is
@@ -130,10 +130,20 @@ function closeOf(m: string, open: number): number {
 const TAIL = /(returning|order\s+by|limit)\b/;
 const UPSERT_TAIL = /(returning|on\s+conflict)\b/;
 
-function applyEdits(sql: string, edits: Edit[]): string {
-  let out = sql;
-  for (const e of [...edits].sort((a, b) => b.at - a.at || b.end - a.end)) out = out.slice(0, e.at) + e.text + out.slice(e.end);
-  return out;
+// Applies the edits and records where in the output the generated text sits, so the final scan can tell text the
+// rewriter wrote from text the caller wrote. Equal positions keep the order the edits were added in (last added first).
+function applyEdits(sql: string, edits: Edit[]): { out: string; generated: [number, number][] } {
+  const ordered = edits.map((e, i) => ({ ...e, i })).sort((a, b) => a.at - b.at || a.end - b.end || b.i - a.i);
+  let out = "";
+  let pos = 0;
+  const generated: [number, number][] = [];
+  for (const e of ordered) {
+    out += sql.slice(pos, e.at);
+    generated.push([out.length, out.length + e.text.length]);
+    out += e.text;
+    pos = e.end;
+  }
+  return { out: out + sql.slice(pos), generated };
 }
 
 // Names defined by WITH clauses (and nowhere else): `WITH [RECURSIVE] name [(cols)] AS [[NOT] MATERIALIZED] (...) [, ...]`.
@@ -167,7 +177,7 @@ export function scopeSql(original: string, userId: number): string {
   }
   // REPLACE (and OR REPLACE on any verb) deletes whatever row collides on a key, and a surrogate id is global, so it
   // could delete another user's row.
-  if (verb === "replace" || /\bor\s+replace\b/i.test(m)) {
+  if (verb === "replace" || /^\s*(?:insert|update)\s+or\s+replace\b/i.test(m)) {
     throw new Error("scoped: REPLACE is not allowed, use INSERT ... ON CONFLICT (user_id, ...) DO UPDATE");
   }
   if (verb === "with" && topLevel(m, /(insert|update|delete|replace)\b/)) throw new Error("scoped: CTE-led writes are not supported");
@@ -175,6 +185,10 @@ export function scopeSql(original: string, userId: number): string {
   // Tables without user_id, system tables and pragma functions are not named anywhere, not even as an alias.
   if (UNSCOPED_NAME.test(m)) throw new Error("scoped: table is not reachable through a scoped handle");
   rejectUnscopableSources(m);
+  // `x IN tablename` reads the whole table without a FROM, and a schema-qualified name (main.t, temp.t) reaches a
+  // table by a path the rewriter does not see. Neither is allowed.
+  if (/\bin\s+[A-Za-z_]/i.test(m)) throw new Error("scoped: IN needs a parenthesised list or subquery, not a table name");
+  if (/(?<![\w.])(?:main|temp)\s*\./i.test(m) || /[\w]\s*\.\s*[\w]+\s*\.\s*[\w]/.test(m)) throw new Error("scoped: schema-qualified names are not allowed");
   const N = String(userId);
   const edits: Edit[] = [];
   const ctes = new Set(cteNames(m));
@@ -253,8 +267,8 @@ export function scopeSql(original: string, userId: number): string {
     const end = aliasWord ? r.index + r[0].length : nameAt + name.length;
     edits.push({ at: nameAt, end, text: `(SELECT * FROM ${name} WHERE user_id = ${N}) AS ${aliasWord ?? name}` });
   }
-  const out = applyEdits(sql, edits);
-  assertNoBareTables(mask(out), N, ctes);
+  const { out, generated } = applyEdits(sql, edits);
+  assertNoBareTables(mask(out), generated, m);
   return out;
 }
 
@@ -311,25 +325,22 @@ function rejectUnscopableSources(m: string) {
   }
 }
 
-// Final safety net on the rewritten statement: no user table may still appear as a bare identifier, except
-//  - inside our own generated subquery, and as the write target (which gets user_id by construction);
-//  - as a column alias after AS (`COUNT(*) AS sessions`, and references to that alias elsewhere in the statement),
-//    unless it directly follows FROM or JOIN, which is a table source and would have been rewritten;
-//  - a CTE name (they cannot be named like a table, so this only matters for names that are not tables).
-// Tokens next to a dot (sessions.date) are column references and are ignored.
-function assertNoBareTables(out: string, N: string, ctes: Set<string>) {
-  const rest = out
-    .replace(new RegExp(`\\(SELECT \\* FROM \\w+ WHERE user_id = ${N}\\)`, "g"), "(SCOPED)")
-    .replace(/^(\s*insert\s+(?:or\s+\w+\s+)?into\s+)\w+/i, "$1TARGET")
-    .replace(/^(\s*update\s+(?:or\s+\w+\s+)?)\w+/i, "$1TARGET")
-    .replace(/^(\s*delete\s+from\s+)\w+/i, "$1TARGET");
-  const aliases = new Set([...rest.matchAll(/\bas\s+(\w+)/gi)].map((a) => a[1].toLowerCase()));
+// Final safety net on the rewritten statement: a user table name may appear as a bare identifier only
+//  - inside text the rewriter generated (positions recorded by applyEdits), or as the write target at the start; or
+//  - as a column alias the caller wrote after AS in the original statement (`COUNT(*) AS sessions`), and references
+//    to that alias, unless the word follows FROM, JOIN, IN, INTO or UPDATE, where a table would be read.
+// Tokens next to a dot (sessions.date) are column references and are ignored (schema-qualified paths are refused
+// earlier).
+function assertNoBareTables(out: string, generated: [number, number][], original: string) {
+  const target = /^\s*(?:insert\s+(?:or\s+\w+\s+)?into|update(?:\s+or\s+\w+)?|delete\s+from)\s+(\w+)/i.exec(out);
+  const targetAt = target ? target.index + target[0].length - target[1].length : -1;
+  const aliases = new Set([...original.matchAll(/\bas\s+(\w+)/gi)].map((a) => a[1].toLowerCase()));
   for (const t of SCOPED_TABLES) {
-    if (ctes.has(t)) continue;
-    const bare = new RegExp(`(?<![.\\w])${t}(?![.\\w])`, "gi");
-    for (const hit of rest.matchAll(bare)) {
-      const before = rest.slice(0, hit.index);
-      if (aliases.has(t) && !/\b(from|join)\s*$/i.test(before)) continue;
+    for (const hit of out.matchAll(new RegExp(`(?<![.\\w])${t}(?![.\\w])`, "gi"))) {
+      const at = hit.index;
+      if (at === targetAt || generated.some(([from, to]) => at >= from && at < to)) continue;
+      const before = out.slice(0, at);
+      if (aliases.has(t) && !/\b(from|join|in|into|update)\s*$/i.test(before)) continue;
       throw new Error(`scoped: could not scope a reference to ${t}`);
     }
   }

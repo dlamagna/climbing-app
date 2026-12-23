@@ -40,7 +40,7 @@ export const REJECTED: [string, RegExp][] = [
   ["WITH x AS (SELECT 1) UPDATE sessions SET rpe = 1", /CTE-led/],
   ["WITH x AS (SELECT 1 AS a) INSERT INTO sessions (date) SELECT a FROM x", /CTE-led/],
   ["INSERT INTO sessions (date) WITH x AS (SELECT 1 AS a) SELECT a FROM x", /VALUES or SELECT/],
-  ["SELECT * FROM main.sessions", /not reachable/],
+  ["SELECT * FROM main.sessions", /schema/],
   // second review
   ["DELETE FROM sessions -- wipe", /comments/],
   ["UPDATE sessions SET rpe = 1 -- x", /comments/],
@@ -67,11 +67,26 @@ export const REJECTED: [string, RegExp][] = [
   ["SELECT * FROM json_each('[1]') JOIN sessions ON 1 = 1, plan", /comma/],
   ["SELECT * FROM generate_series(1, 3)", /table function/],
   ["SELECT * FROM pragma_table_info", /not reachable/],
+  // third review: hidden sources and schema-qualified names
+  ["SELECT ('a', 'b', 'c', 3) IN profile AS leak FROM profile", /IN/],
+  ["SELECT 1 WHERE 1 IN sessions", /IN/],
+  ["SELECT 1 WHERE 1 NOT IN sessions", /IN/],
+  ["SELECT count(*) AS leak FROM profile p WHERE (p.key, 'b', p.updated_at, 3) IN main.profile", /schema|IN|not reachable/],
+  ["DELETE FROM profile WHERE (key, 'b', updated_at, 3) IN main.profile RETURNING 1", /schema|IN|not reachable/],
+  ["DELETE FROM profile WHERE (key, 'b', updated_at, 3) IN main.users RETURNING 1", /schema|IN|not reachable/],
+  ["SELECT * FROM main.sessions", /schema|not reachable/],
+  ["SELECT * FROM temp.sessions", /schema/],
+  ["SELECT main.sessions.id FROM sessions", /schema/],
+  ["SELECT 1 AS sessions WHERE 1 IN sessions", /IN/],
+  ["SELECT count(*) AS profile FROM sessions WHERE 'x' IN profile", /IN/],
 ];
 
 // Statements that are allowed to run, but must only ever touch or return the calling user's rows, however they are
 // written. The literal 3 below stands for "some other user's id".
 export const HOSTILE_ALLOWED: string[] = [
+  "SELECT * FROM sessions WHERE rpe = 1 OR replace(notes, 'a', 'b') = 'c'",
+  "UPDATE sessions SET notes = replace(notes, 'a', 'b') WHERE rpe = 1 OR replace(type, 'a', 'b') = 'c'",
+  "SELECT * FROM sessions WHERE type IN ('boulder', 'lead') AND id IN (SELECT id FROM sessions)",
   "SELECT * FROM sessions WHERE user_id = 3 OR 1 = 1",
   "SELECT * FROM sessions WHERE user_id != 2",
   "SELECT * FROM sessions WHERE id IN (SELECT id FROM sessions WHERE user_id = 3)",

@@ -197,6 +197,14 @@ describe("scoped handle: rejected statements", () => {
     expect(t.table("benchmarks", t.idB)[0].value).toBe("99");
   });
 
+  it("does not mistake the replace() function for OR REPLACE", async () => {
+    const u = twoUsers();
+    await addSession(u.a, "2030-01-01", "a1");
+    const r = await u.a.prepare("SELECT replace(date, '2030', '2031') AS d FROM sessions WHERE rpe = 1 OR replace(client_id, 'a', 'b') = 'b1' OR rpe = 5").all();
+    expect(r.results).toEqual([{ d: "2031-01-01" }]);
+    expect(() => u.a.prepare("UPDATE sessions SET notes = replace(notes, 'a', 'b') WHERE rpe = 1 OR replace(type, 'a', 'b') = 'c'")).not.toThrow();
+  });
+
   it("needs a positive integer user id", () => {
     expect(() => scoped(t.raw, 0)).toThrow();
     expect(() => scoped(t.raw, 1.5)).toThrow();
