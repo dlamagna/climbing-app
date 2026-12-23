@@ -122,7 +122,12 @@ and its parts. The goal is to remove the database cap: adding a person should co
   becomes `(user_id, <old key>)` (#181), so two people can each have a check-in for the same date.
 - A **scoped database handle** wraps `D1Database` and adds the user filter to every query, so the code can't
   forget it (#182). The REST API and the MCP tools, including the generic `query` tool, move onto it and stop
-  using the raw database (#183, #184).
+  using the raw database (#183, #184). The handle is `worker/scoped.ts`: `scoped(env.DB, userId)` once per
+  request; it rewrites every statement (reads see only the user's rows, writes touch only them, inserts carry
+  the user's id, so `DEFAULT 1` is never relied on, #208) and refuses, when preparing, anything it cannot prove scoped (comments, comma joins, tables without `user_id`, REPLACE, ...); a differential test runs every statement the worker prepares against two users. `ScopedDb` has
+  a private field, so passing a raw `D1Database` is a compile error (`worker/scoped.typecheck.ts` proves it).
+  `worker/scopedGuard.test.ts` fails when a file outside the bootstrap touches `D1Database` or `env.DB`, with a
+  shrinking list of files not yet converted. Tests use `twoUsers()` from `worker/testkit.ts`.
 - A token identifies a user: the lookup by token hash replaces the single `APP_TOKEN` / `MCP_TOKEN` check
   (constant-time compare, inactive users rejected with the same 401 as unknown ones). The owner's existing
   secrets keep working as user 1 (#185).
