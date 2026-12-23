@@ -2,7 +2,8 @@
 -- or client_id. user_id keeps its default of 1 for now: every copied row becomes user 1's (checkins, profile and
 -- _routine_secrets get the column here, connector_use already has it).
 --
--- Rebuilt (rename the old aside, create the new, copy, drop the old; the new CREATE statement keeps the plain table name): checkins, profile, connector_use and _routine_secrets. None has a
+-- Rebuilt: checkins, profile, connector_use and _routine_secrets (rename the old table aside, create the new
+-- one, copy, drop the old; the new CREATE statement keeps the plain table name). None has a
 -- foreign key pointing at it, so dropping the old table cascades into nothing. The parent tables (sessions,
 -- injuries, plan, coach_runs) are NOT rebuilt: D1 enforces foreign keys, and dropping a parent fires ON DELETE
 -- CASCADE / SET NULL on its children. Their keys are surrogate ids, so only their unique indexes change.
