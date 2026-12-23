@@ -207,7 +207,7 @@ export async function setClimbingDays(db: D1Database, body: unknown, today: stri
       .prepare(
         `INSERT INTO coach_questions (question, why, options, allow_text, multi, expires_on, topic, answer, answered_at)
          VALUES (?, ?, ?, 1, 1, ?, ?, ?, ?)
-         ON CONFLICT (topic) DO UPDATE SET answer = excluded.answer, answered_at = excluded.answered_at,
+         ON CONFLICT (user_id, topic) DO UPDATE SET answer = excluded.answer, answered_at = excluded.answered_at,
            skipped_at = NULL, closed_at = NULL,
            -- the window too, so a row first saved under a shorter window doesn't keep cutting days off (#75)
            question = excluded.question, options = excluded.options, expires_on = excluded.expires_on`,
@@ -343,7 +343,7 @@ export async function ensureWeeklyQuestion(db: D1Database, today: string): Promi
   await db
     .prepare(
       `INSERT INTO coach_questions (question, why, options, allow_text, multi, expires_on, topic) VALUES (?, ?, ?, 1, 1, ?, ?)
-       ON CONFLICT (topic) DO NOTHING`,
+       ON CONFLICT (user_id, topic) DO NOTHING`,
     )
     .bind(q.question, q.why, JSON.stringify(q.options), q.expires_on, q.topic)
     .run();
@@ -808,7 +808,7 @@ export const listClimberNotes = (db: D1Database, limit = 20) =>
 export async function addClimberNote(db: D1Database, body: unknown, clientId: string | null): Promise<number> {
   const t = parseClimberNote(body);
   const row = await db
-    .prepare("INSERT INTO climber_notes (text, client_id) VALUES (?, ?) ON CONFLICT (client_id) DO NOTHING RETURNING id")
+    .prepare("INSERT INTO climber_notes (text, client_id) VALUES (?, ?) ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id")
     .bind(t, clientId)
     .first<{ id: number }>();
   if (row) return row.id;
@@ -820,7 +820,7 @@ export async function addFeedback(db: D1Database, body: unknown, clientId: strin
   const t = parseFeedback(body);
   const priority = parseFeedbackPriority(body);
   const row = await db
-    .prepare("INSERT INTO app_feedback (text, priority, client_id) VALUES (?, ?, ?) ON CONFLICT (client_id) DO NOTHING RETURNING id")
+    .prepare("INSERT INTO app_feedback (text, priority, client_id) VALUES (?, ?, ?) ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id")
     .bind(t, priority, clientId)
     .first<{ id: number }>();
   if (row) return row.id;

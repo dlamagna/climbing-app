@@ -54,7 +54,7 @@ export async function insertTimerLog(
   const hangInsert = db
     .prepare(
       `INSERT INTO hang_logs (date, preset, on_s, off_s, reps, sets, set_rest_s, completed_reps, edge_mm, grip, added_kg, notes, warmup, client_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id) DO NOTHING RETURNING id`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id`,
     )
     .bind(
       h.date, h.preset, h.on_s, h.off_s, h.reps, h.sets, h.set_rest_s, h.completed_reps,
@@ -76,7 +76,7 @@ export async function insertTimerLog(
     .prepare(
       `INSERT INTO sessions (date, type, duration_min, rpe, notes, client_id)
        SELECT ?, 'hangboard', ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM hang_logs WHERE client_id = ?)
-       ON CONFLICT (client_id) DO NOTHING RETURNING id, rpe, duration_min`,
+       ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id, rpe, duration_min`,
     )
     .bind(h.date, duration, rpe, timerSessionNotes(h.preset, h.completed_reps, h.reps * h.sets), sessionKey, clientId);
 
@@ -137,7 +137,7 @@ export async function setTimerWarmup(
       .prepare(
         `INSERT INTO sessions (date, type, duration_min, rpe, notes, client_id)
          SELECT date, 'hangboard', ?, ?, ?, ? FROM hang_logs WHERE client_id = ?
-         ON CONFLICT (client_id) DO NOTHING`,
+         ON CONFLICT (user_id, client_id) DO NOTHING`,
       )
       .bind(duration, rpe, timerSessionNotes(hang.preset, hang.completed_reps, hang.reps * hang.sets), sessionKey, hangClientId),
   ]);

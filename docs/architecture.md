@@ -90,9 +90,10 @@ Tables fall into two groups, which matters for the multi-user change below:
 
 - **Surrogate keys** (`id INTEGER PRIMARY KEY`): sessions, hang_logs, timer_presets, injuries,
   injury_updates, plan, coach_notes, benchmarks, climber_notes, coach_runs, coach_questions, app_feedback,
-  connector_use, routine_starts.
-- **Natural keys**: `checkins` (the date), `profile` (the key), and the others that use a natural key or a
-  unique `client_id`. Two users would collide on these.
+  routine_starts.
+- **Natural keys**: `checkins` (the date), `profile` (the key), `connector_use` (`id`, always 1) and
+  `_routine_secrets` (the routine), now keyed `(user_id, <old key>)` (#181); and the unique `client_id` and
+  `topic` indexes, now per user. Two users would otherwise collide on these.
 
 ## Several people today: one Worker and one database each
 
