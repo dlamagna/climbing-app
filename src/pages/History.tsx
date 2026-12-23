@@ -16,7 +16,7 @@ export default function History() {
   const today = localToday();
   const from = addDays(today, -55);
   const { data, error, reload } = useApi<HistoryView>(`/history?from=${from}&to=${today}`);
-  const [chart, setChart] = usePageState<"load" | "type">("history.chart", "load");
+  const [chart, setChart] = usePageState<"load" | "type">("history.chart", "type");
 
   if (!data) return <div className="page">{error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>}</div>;
 
@@ -47,12 +47,12 @@ export default function History() {
   return (
     <div className="page">
       <PageHeader title="History" sub="Last 8 weeks · ⋯ to edit or delete an entry" />
-      <Card title={chart === "load" ? "Weekly training load" : "Weekly minutes by type"}>
+      <Card title={chart === "load" ? "Weekly training load" : "Weekly hours by type"}>
         <div className="view-toggle">
           <Chips
             options={[
+              { value: "type", label: "Hours by type" },
               { value: "load", label: "Fingers / other" },
-              { value: "type", label: "By type" },
             ]}
             value={chart}
             onChange={(v) => v && setChart(v)}

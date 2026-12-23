@@ -13,7 +13,7 @@ const FEATURES = [
   { route: "log", title: "Log a session", text: "Type, time, effort. Training load is worked out for you; grades, style tags and gym are optional." },
   { route: "timer", title: "Hangboard timer", text: "Max hangs, repeaters, 7/53 and more, or your own presets. Every run is logged by itself." },
   { route: "coach", title: "Coach", text: "The coach's notes, questions and nightly review in one place, plus notes you send it." },
-  { route: "history", title: "History and load", text: "Calendar, weekly load with finger load split out, and the mix of rope, boulder and fingers." },
+  { route: "history", title: "History and load", text: "Calendar, weekly hours by type (or load with finger load split out), and the mix of rope, boulder and fingers." },
   { route: "plan", title: "Training plan", text: "Written around your goals. Each day shows done, partial, swapped or missed." },
   { route: "injuries", title: "Injury tracking", text: "Only there when you're hurt: daily pain trend, red flags, and a check on old session notes." },
   { route: "benchmarks", title: "Progress", text: "Max hangs, pull-ups, bodyweight and hardest grade over time." },
