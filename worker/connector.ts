@@ -1,5 +1,5 @@
 // The Claude connector (#148): whether one has been used on this copy, and the URL to add it with. The URL
-// contains MCP_TOKEN, so it only goes to an APP_TOKEN-authenticated request and is never logged or stored.
+// contains MCP_TOKEN, so it only goes to the owner's app requests (never a member's, #185) and is never logged or stored.
 
 import type { ScopedDb } from "./scoped";
 import { isPlaceholder } from "./auth";

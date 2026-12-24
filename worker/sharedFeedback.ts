@@ -42,12 +42,12 @@ const idOf = (id: unknown): number => {
   return id as number;
 };
 
-// The owner's items, this instance's own, and other instances' approved ones; newest first.
-export async function bridgeList(db: ScopedDb, src: FeedbackSource): Promise<SharedFeedbackRow[]> {
+// The owner's items, this instance's own, and other instances' approved ones; newest first. ownOnly: a member.
+export async function bridgeList(db: ScopedDb, src: FeedbackSource, ownOnly = false): Promise<SharedFeedbackRow[]> {
   const { results } = await db
     .prepare(
       `SELECT ${FEEDBACK_COLUMNS} FROM app_feedback
-       WHERE source_instance IS NULL OR source_instance = ? OR status = 'approved' ORDER BY id DESC LIMIT 50`,
+       WHERE source_instance = ?${ownOnly ? "" : " OR source_instance IS NULL OR status = 'approved'"} ORDER BY id DESC LIMIT 50`,
     )
     .bind(src.instance)
     .all<FeedbackRow>();
@@ -111,6 +111,20 @@ export async function bridgeRemove(db: ScopedDb, src: FeedbackSource, id: unknow
   if (await db.prepare("SELECT id FROM app_feedback WHERE id = ? AND source_instance = ?").bind(n, src.instance).first())
     throw new BadRequest("Only feedback waiting for approval can be deleted");
   throw new NotFound(`Feedback ${n} not found`);
+}
+
+// A member of the shared database (#210) is treated like an added instance: their items are kept in the owner's
+// rows, waiting for approval. Unlike an instance, a member is shown only their own.
+export const memberSource = (userId: number): FeedbackSource => ({ instance: `user:${userId}`, name: `Member ${userId}` });
+
+export function memberFeedback(owner: ScopedDb, userId: number): FeedbackService {
+  const src = memberSource(userId);
+  return {
+    list: () => guarded(() => bridgeList(owner, src, true)),
+    add: (body, key) => guarded(() => bridgeAdd(owner, src, body, key)),
+    edit: (id, body) => guarded(async () => (await bridgeEdit(owner, src, id, body), null)),
+    remove: (id) => guarded(async () => (await bridgeRemove(owner, src, id), null)),
+  };
 }
 
 // Errors don't keep their class across the binding, so the bridge answers with a result.

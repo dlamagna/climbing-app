@@ -1,9 +1,11 @@
 // Bootstrap for the scoped handle (#183): where the Worker's bindings are declared and where a request becomes one
 // user's request. Everything after this takes `env.db` (a ScopedDb) and never the raw database.
-// Until tokens identify users (#185) every request is the owner's.
+// The request's user is the one its token belongs to (#185).
+import { hashToken, isPlaceholder, tokenMatches } from "./auth";
+import { isOwnerInstance } from "./instance";
 import { SCOPED_TABLES, type ScopedDb, scoped } from "./scoped";
 import type { FeedbackService } from "./sharedFeedback";
-import { getUser, isOwnerUser } from "./users";
+import { type TokenKind, type User, getUser, isOwnerUser, userByTokenHash } from "./users";
 
 export interface Env {
   DB: D1Database;
@@ -24,15 +26,36 @@ export interface Env {
   ISSUE_WORKER_FIRE_TOKEN?: string;
 }
 
-/** The bindings plus the requesting user's database handle. */
-export type UserEnv = Env & { db: ScopedDb };
+/** The bindings plus the requesting user's database handle and role (users.is_owner, #210). */
+export type UserEnv = Env & { db: ScopedDb; isOwner: boolean };
 
 export const OWNER_ID = 1;
 
-/** The user a request acts for. The one place #185 replaces with a token lookup. */
-export const requestUserId = (): number => OWNER_ID;
+export const userEnv = (env: Env, userId: number, isOwner = userId === OWNER_ID): UserEnv => ({
+  ...env,
+  db: scoped(env.DB, userId),
+  isOwner,
+});
 
-export const userEnv = (env: Env, userId: number): UserEnv => ({ ...env, db: scoped(env.DB, userId) });
+/**
+ * The active user a token belongs to, or null. The APP_TOKEN and MCP_TOKEN secrets are user 1's; every other
+ * token is found by its hash. An app token is not a connector token, nor the reverse.
+ */
+export async function requestUser(env: Env, kind: TokenKind, token: string | undefined): Promise<User | null> {
+  if (!token || isPlaceholder(token)) return null;
+  const secret = kind === "app" ? env.APP_TOKEN : env.MCP_TOKEN;
+  const user = tokenMatches(token, secret) ? await getUser(env.DB, OWNER_ID) : await userByTokenHash(env.DB, kind, await hashToken(token));
+  return user?.active ? user : null;
+}
+
+/**
+ * The owner of the whole app: the owner of a deployment that is not an added instance (#145). Only they have
+ * the issue tools, triage, feedback approval and the issue worker.
+ */
+export const isAppOwner = (env: UserEnv): boolean => env.isOwner && isOwnerInstance(env);
+
+/** The owner's handle, for the one thing a member writes there: their feedback (worker/sharedFeedback.ts). */
+export const ownerDb = (env: Env): ScopedDb => scoped(env.DB, OWNER_ID);
 
 /** Whether the request's user is the owner (users.is_owner). No users row means no. */
 export const isOwnerRequest = async (env: UserEnv): Promise<boolean> => isOwnerUser(await getUser(env.DB, env.db.userId));

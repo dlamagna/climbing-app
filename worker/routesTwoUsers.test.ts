@@ -1,14 +1,12 @@
 // Isolation of the REST API (#183): the owner's data is seeded through the API, then a second user tries to read,
 // change and delete it on every route, guessing ids and client ids. Made-up data only.
 //
-// Requests have no per-user tokens yet (#185), so the test switches users by replacing requestUserId. Only a test
-// can do that: nothing in a request or in the bindings changes which user the deployed Worker acts for.
+// Each user sends their own app token (#185).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./index";
-import * as requestDb from "./requestDb";
 import { resetCooldowns } from "./routines";
 import { SCOPED_TABLES } from "./scoped";
-import { polyfillTimingSafeEqual, testApp, type Reply, type TestApp } from "./testkit";
+import { APP_TOKEN, addUser, polyfillTimingSafeEqual, testApp, type Reply, type TestApp } from "./testkit";
 
 beforeAll(polyfillTimingSafeEqual);
 
@@ -18,13 +16,13 @@ const D = "2031-03-10";
 const MARK = "alpha"; // in every piece of text user A writes
 let t: TestApp;
 let user: number;
+let tokenB: string;
 
 beforeEach(async () => {
   resetCooldowns();
   t = testApp();
-  t.sqlite.exec("INSERT INTO users (id) VALUES (2)");
+  tokenB = addUser(t.sqlite, B).app;
   user = A;
-  vi.spyOn(requestDb, "requestUserId").mockImplementation(() => user);
   await seedA();
 });
 afterEach(() => {
@@ -45,7 +43,7 @@ async function ok(r: Promise<Reply>): Promise<any> {
   expect(reply.status, JSON.stringify(reply.body)).toBe(200);
   return reply.body;
 }
-const send = (method: string, path: string, body?: unknown, key?: string) => t.send(method, `/api${path}`, { body, key });
+const send = (method: string, path: string, body?: unknown, key?: string) => t.send(method, `/api${path}`, { body, key, token: user === A ? APP_TOKEN : tokenB });
 const idOf = (table: string) => Number(t.rows(`SELECT MAX(id) AS id FROM ${table} WHERE user_id = ${A}`)[0].id);
 
 async function seedA() {
@@ -77,9 +75,15 @@ async function seedA() {
   ids.question = idOf("coach_questions");
 }
 
-// Every row of one user in every table, as SQLite holds it.
+// Every row of one user in every table, as SQLite holds it. Left out: the feedback the second user sent, which is
+// kept in the first user's (the owner's) rows until they approve it (#210).
 const snapshot = (userId: number) =>
-  Object.fromEntries(SCOPED_TABLES.map((table) => [table, t.rows(`SELECT * FROM ${table} WHERE user_id = ? ORDER BY rowid`, userId)]));
+  Object.fromEntries(
+    SCOPED_TABLES.map((table) => {
+      const theirs = table === "app_feedback" ? ` AND source_instance IS NOT 'user:${B}'` : "";
+      return [table, t.rows(`SELECT * FROM ${table} WHERE user_id = ?${theirs} ORDER BY rowid`, userId)];
+    }),
+  );
 
 // Requests user B makes, by route. A status is asserted where the route answers about a particular row.
 type Attempt = [route: string, path: () => string, body?: () => unknown, status?: number];
@@ -140,7 +144,7 @@ const ATTEMPTS: Attempt[] = [
   ["GET /api/feedback/waiting", () => "/feedback/waiting", undefined, 200],
   ["PUT /api/feedback/:id", () => `/feedback/${ids.feedback}`, () => ({ text: "other" }), 404],
   ["DELETE /api/feedback/:id", () => `/feedback/${ids.feedback}`, undefined, 404],
-  ["POST /api/feedback/:id/review", () => `/feedback/${ids.feedback}/review`, () => ({ decision: "reject" }), 404],
+  ["POST /api/feedback/:id/review", () => `/feedback/${ids.feedback}/review`, () => ({ decision: "reject" }), 403],
   ["POST /api/feedback", () => "/feedback", () => ({ text: "B feedback" }), 200],
   ["GET /api/benchmarks", () => "/benchmarks", undefined, 200],
   ["DELETE /api/benchmarks/:id", () => `/benchmarks/${ids.benchmark}`, undefined, 200],
@@ -204,7 +208,9 @@ describe("a second user", () => {
     }
     expect(snapshot(A)).toEqual(before);
     const count = (table: string) => Number(t.rows(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ${B}`)[0].n);
-    expect([count("sessions"), count("hang_logs"), count("injuries"), count("climber_notes"), count("app_feedback")]).toEqual([2, 1, 1, 1, 1]);
+    expect([count("sessions"), count("hang_logs"), count("injuries"), count("climber_notes"), count("app_feedback")]).toEqual([2, 1, 1, 1, 0]);
+    // the second user's feedback is stored once, with the owner
+    expect(t.rows(`SELECT user_id, text FROM app_feedback WHERE source_instance = 'user:${B}'`)).toEqual([{ user_id: A, text: "B feedback" }]);
   });
 
   it("gets an export of its own rows only", async () => {
