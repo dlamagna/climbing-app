@@ -27,8 +27,15 @@ function setup(overrides: Partial<FeedbackService> = {}) {
     remove: async (id) => (calls.push(["remove", id]), ok(null)),
     ...overrides,
   };
-  // Any use of the instance's own database for feedback fails the test.
-  const DB = { prepare: (sql: string) => { throw new Error(`the instance's own database was used: ${sql}`); } };
+  // Any use of the instance's own database for feedback fails the test. Only signing in reads it: whether user 1 is
+  // still active (#185).
+  const signIn = { bind: () => signIn, first: async () => ({ id: 1, is_owner: 1, active: 1 }) };
+  const DB = {
+    prepare: (sql: string) => {
+      if (sql === "SELECT id, is_owner, active FROM users WHERE id = ?") return signIn;
+      throw new Error(`the instance's own database was used: ${sql}`);
+    },
+  };
   return { calls, env: { DB, APP_TOKEN: APP, INSTANCE_ID: "u2", FEEDBACK } };
 }
 const req = (env: object, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>

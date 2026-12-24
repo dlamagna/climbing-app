@@ -54,6 +54,12 @@ If a step fails, fix the cause and run `npm run instance:new -- u2 --resume`. It
 tokens and repeats the remaining steps. Without `--resume`, the command refuses an id that already has a
 database or a token file.
 
+## Instances and users
+
+An instance holds one person: its `APP_TOKEN` and `MCP_TOKEN` are that person's. The shared database
+([architecture.md](architecture.md#auth)) instead gives each user their own tokens in one deployment; the commands
+to add users there do not exist yet (#187), so instances remain the way to add someone.
+
 ## Files on your machine
 
 Everything about instances is in `.instances/`, which git ignores:

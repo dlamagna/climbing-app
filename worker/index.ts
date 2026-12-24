@@ -28,8 +28,7 @@ import { COACH_OFF_MESSAGE, coachEnabled, setCoachEnabled } from "./coachSwitch"
 import { connectorUrl, connectorUsed } from "./connector";
 import { BadRequest, Forbidden, NotFound } from "./errors";
 import { withIssueStatus } from "./github";
-import { isOwnerInstance } from "./instance";
-import { feedbackService, ownerRows, unwrap } from "./sharedFeedback";
+import { feedbackService, memberFeedback, ownerRows, unwrap } from "./sharedFeedback";
 import { isRoutineName, reviewSource, routinesAvailable } from "./routines";
 import { removeTrigger, saveTrigger } from "./routineSecrets";
 import { autoStartStatus, startAfterWrite, startFromApp } from "./autoStart";
@@ -61,9 +60,9 @@ import { parseParts, partsCheckType, partsTotal, splitSession } from "./sessionP
 import { PLAN_STATUSES, isPlanStatus } from "./plan";
 import { deleteTimerSession, insertTimerLog, markSessionWarmup, setTimerSessionRpe, setTimerWarmup } from "./timerLog";
 import { isRpe } from "./timerSession";
-import { tokenMatches } from "./auth";
 import { isFresh } from "./setup";
-import { lastMigration, requestUserId, tableColumns, userEnv } from "./requestDb";
+import { OWNER_ID, isAppOwner, lastMigration, ownerDb, requestUser, tableColumns, userEnv } from "./requestDb";
+import type { TokenKind } from "./users";
 import { SCOPED_TABLES } from "./scoped";
 
 type App = { Bindings: Env; Variables: { env: UserEnv } };
@@ -155,30 +154,30 @@ const afterWrite = (c: C) => {
   );
 };
 
-// Which user a request acts for: set once, after its token is accepted.
-const signIn = (c: C) => c.set("env", userEnv(c.env, requestUserId()));
+// Which user a request acts for: set once, from its token. False: no active user has that token. An unknown, a
+// deactivated and a wrong-kind token all get the same 401. There is no rate limit: tokens are long random values,
+// too many to guess.
+async function signIn(c: C, kind: TokenKind, token: string | undefined): Promise<boolean> {
+  const user = await requestUser(c.env, kind, token);
+  if (user) c.set("env", userEnv(c.env, user.id, user.isOwner));
+  return !!user;
+}
+
+async function mcp(c: C, token: string | undefined) {
+  if (!(await signIn(c, "mcp", token))) return c.text("Unauthorized", 401);
+  c.res = await handleMcp(c.req.raw, c.var.env);
+  afterWrite(c);
+  return c.res;
+}
 
 // MCP: the token can go in the path (claude.ai connectors only take a URL) or as a bearer header.
-app.all("/mcp/:token", async (c) => {
-  if (!tokenMatches(c.req.param("token"), c.env.MCP_TOKEN)) return c.text("Unauthorized", 401);
-  signIn(c);
-  c.res = await handleMcp(c.req.raw, c.var.env);
-  afterWrite(c);
-  return c.res;
-});
-app.all("/mcp", async (c) => {
-  if (!tokenMatches(bearer(c), c.env.MCP_TOKEN)) return c.text("Unauthorized", 401);
-  signIn(c);
-  c.res = await handleMcp(c.req.raw, c.var.env);
-  afterWrite(c);
-  return c.res;
-});
+app.all("/mcp/:token", (c) => mcp(c, c.req.param("token")));
+app.all("/mcp", (c) => mcp(c, bearer(c)));
 
 const api = new Hono<App>();
 
 api.use("*", async (c: C, next: Next) => {
-  if (!tokenMatches(bearer(c), c.env.APP_TOKEN)) return c.json({ error: "Unauthorized" }, 401);
-  signIn(c);
+  if (!(await signIn(c, "app", bearer(c)))) return c.json({ error: "Unauthorized" }, 401);
   await next();
   afterWrite(c);
 });
@@ -477,7 +476,7 @@ const connectorStatus = async (env: UserEnv) => ({
   enabled: await coachEnabled(env.db),
   used: await connectorUsed(env.db),
   automatic: (await routinesAvailable(env)).review,
-  triage: isOwnerInstance(env),
+  triage: isAppOwner(env),
 });
 api.get("/coach/connector", async (c) => c.json(await connectorStatus(c.var.env)));
 // The "Claude coach" switch in Profile & settings (worker/coachSwitch.ts). App token only: MCP can't change it.
@@ -487,8 +486,12 @@ api.put("/coach/enabled", async (c) => {
   await setCoachEnabled(c.var.env.db, enabled);
   return c.json(await connectorStatus(c.var.env));
 });
+// MCP_TOKEN is user 1's. Anyone else's connector token is only stored as a hash, so their URL can't be shown.
+const NO_MEMBER_URL =
+  "Your connector URL comes from the app's owner, with your setup link. In Claude, add it under Customize → Connectors → Add custom connector.";
 api.get("/coach/connector/url", (c) => {
   c.header("Cache-Control", "no-store");
+  if (c.var.env.db.userId !== OWNER_ID) return c.json({ url: null, problem: NO_MEMBER_URL });
   return c.json({ url: connectorUrl(new URL(c.req.url).origin, c.env.MCP_TOKEN) });
 });
 
@@ -506,7 +509,7 @@ api.post("/coach/routines/:name/run", async (c) => {
 // Automatic reviews set up from the app (worker/routineSecrets.ts): the routine's trigger URL and token are
 // saved in this copy's database. The token is never returned. "source" says where the trigger comes from:
 // worker secrets (the owner's deployment) or the form.
-const routineSetup = async (env: UserEnv) => ({ source: await reviewSource(env), triage: isOwnerInstance(env) });
+const routineSetup = async (env: UserEnv) => ({ source: await reviewSource(env), triage: isAppOwner(env) });
 api.get("/coach/routine-setup", async (c) => c.json(await routineSetup(c.var.env)));
 api.put("/coach/routine-setup", async (c) => {
   await saveTrigger(c.var.env.db, await c.req.json());
@@ -526,35 +529,47 @@ api.put("/coach/climbing-days", async (c) => {
   return c.json(await setClimbingDays(c.var.env.db, await c.req.json<any>(), today));
 });
 
-// App feedback (#52): typed in the app, triaged into GitHub issues by the daily coach review.
-// On an added instance the feedback lives in the owner's database, reached through the FEEDBACK binding (#146).
-api.get("/feedback", async (c) =>
-  c.json(isOwnerInstance(c.env) ? await withIssueStatus(c.env, ownerRows(await listFeedback(c.var.env.db))) : unwrap(await feedbackService(c.env).list())),
-);
-// Items from other instances waiting for the owner's approval (#147); always 0 on an added instance.
-api.get("/feedback/waiting", async (c) => c.json({ count: isOwnerInstance(c.env) ? await countWaitingFeedback(c.var.env.db) : 0 }));
-// The owner's decision on another instance's item: { decision: "approve" | "reject" | "priority", priority? }.
+// App feedback (#52): typed in the app, triaged into GitHub issues by the daily coach review. It all lives in the
+// owner's rows. Anyone else's waits there for approval: a member's (#210) is written through the owner's handle,
+// an added instance's goes through the FEEDBACK binding (#146). null = the request is the owner's own.
+const othersFeedback = (env: UserEnv) => {
+  if (isAppOwner(env)) return null;
+  return env.INSTANCE_ID ? feedbackService(env) : memberFeedback(ownerDb(env), env.db.userId);
+};
+api.get("/feedback", async (c) => {
+  const others = othersFeedback(c.var.env);
+  if (!others) return c.json(await withIssueStatus(c.env, ownerRows(await listFeedback(c.var.env.db))));
+  const rows = unwrap(await others.list());
+  // The binding has added the issues' progress already (worker/feedbackBridge.ts).
+  return c.json(c.env.INSTANCE_ID ? rows : await withIssueStatus(c.env, rows));
+});
+// Items from other people waiting for the owner's approval (#147); always 0 for anyone else.
+api.get("/feedback/waiting", async (c) => c.json({ count: isAppOwner(c.var.env) ? await countWaitingFeedback(c.var.env.db) : 0 }));
+// The owner's decision on someone else's item: { decision: "approve" | "reject" | "priority", priority? }.
 api.post("/feedback/:id/review", async (c) => {
-  if (!isOwnerInstance(c.env)) throw new Forbidden("Only the app's owner can approve feedback");
+  if (!isAppOwner(c.var.env)) throw new Forbidden("Only the app's owner can approve feedback");
   await reviewFeedback(c.var.env.db, Number(c.req.param("id")), await c.req.json<any>());
   return c.json({ ok: true });
 });
 api.post("/feedback", async (c) => {
   const body = await c.req.json<any>();
-  if (isOwnerInstance(c.env)) return c.json({ id: await addFeedback(c.var.env.db, body, clientId(c)) });
-  return c.json(unwrap(await feedbackService(c.env).add(body, clientId(c))));
+  const others = othersFeedback(c.var.env);
+  if (!others) return c.json({ id: await addFeedback(c.var.env.db, body, clientId(c)) });
+  return c.json(unwrap(await others.add(body, clientId(c))));
 });
 api.put("/feedback/:id", async (c) => {
   const id = Number(c.req.param("id"));
   const body = await c.req.json<any>();
-  if (isOwnerInstance(c.env)) await editFeedback(c.var.env.db, id, body);
-  else unwrap(await feedbackService(c.env).edit(id, body));
+  const others = othersFeedback(c.var.env);
+  if (others) unwrap(await others.edit(id, body));
+  else await editFeedback(c.var.env.db, id, body);
   return c.json({ ok: true });
 });
 api.delete("/feedback/:id", async (c) => {
   const id = Number(c.req.param("id"));
-  if (isOwnerInstance(c.env)) await deleteFeedback(c.var.env.db, id);
-  else unwrap(await feedbackService(c.env).remove(id));
+  const others = othersFeedback(c.var.env);
+  if (others) unwrap(await others.remove(id));
+  else await deleteFeedback(c.var.env.db, id);
   return c.json({ ok: true });
 });
 

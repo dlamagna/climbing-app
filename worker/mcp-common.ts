@@ -1,13 +1,13 @@
 // Pieces shared by the MCP tool lists in worker/mcp.ts and worker/mcp-writes.ts.
 
 import { type UserEnv, getProfile, todayIn } from "./db";
-import { isOwnerInstance } from "./instance";
+import { isAppOwner } from "./requestDb";
 
-/** A request's env plus whether its user is the owner (users.is_owner), looked up once per request. */
-export type McpEnv = UserEnv & { isOwner: boolean };
+/** A request's env: its user's database handle and role. */
+export type McpEnv = UserEnv;
 
-// Issue and feedback triage: the owner, on the owner's own deployment (#148, #184).
-export const isTriage = (env: McpEnv): boolean => env.isOwner && isOwnerInstance(env);
+// Issue and feedback triage: the owner, on the owner's own deployment (#148, #210).
+export const isTriage = (env: McpEnv): boolean => isAppOwner(env);
 
 export interface Tool {
   name: string;

@@ -52,16 +52,34 @@ shows the same readiness under the check-in.
 
 ## Auth
 
-Two bearer secrets, set as Worker secrets (`.dev.vars` locally):
+Every user has two bearer tokens (#185). Each one identifies the user, and the request then sees only their rows.
 
-| Secret | Used by | Where |
+| Token | Used by | Where |
 |---|---|---|
-| `APP_TOKEN` | the phone app | `Authorization: Bearer` on `/api/*` |
-| `MCP_TOKEN` | Claude's connector | in the URL (`/mcp/:token`; claude.ai connectors only take a URL) or as a bearer header |
+| app token | the phone app | `Authorization: Bearer` on `/api/*` |
+| connector token | Claude's connector | in the URL (`/mcp/:token`; claude.ai connectors only take a URL) or as a bearer header |
 
-`worker/auth.ts` compares in constant time and fails closed: an unset secret, or one still holding the
-`replace-me` placeholder from the example, rejects everything. There is no login screen: the owner sends a
-private setup link, opening it stores the token on the device.
+The owner's (user 1) are the Worker secrets `APP_TOKEN` and `MCP_TOKEN` (`.dev.vars` locally). Everyone else's
+are stored only as SHA-256 hashes in `users.token_hash` and `users.mcp_token_hash`; user 1 can have stored hashes
+too, which work alongside the secrets. `requestUser` in `worker/requestDb.ts` checks the secret in constant time,
+then looks the hash up. A missing, unknown, deactivated (`users.active = 0`, user 1 included) or wrong-kind token
+gets the same 401, and deactivation takes effect on the next request. An unset secret, or one still holding the
+`replace-me` placeholder from the example, matches nothing. There is no rate limit: tokens are long random values
+(at least 192 bits), too many to guess, and a free Worker has no shared counter to limit with. There is no login
+screen: the owner sends a private setup link, opening it stores the token on the device.
+
+**Roles.** `users.is_owner` marks the one owner (user 1); everyone else is a member (#210). Only the owner gets
+`query` and `get_schema`, the issue tools, triage, feedback approval, the issue worker, the routine triggers set
+as Worker secrets and the connector URL in the app (it contains `MCP_TOKEN`). On an added instance
+(`INSTANCE_ID`) its user 1 owns the data but has no issue tools, triage, approval or issue worker. A member's
+feedback is stored in the owner's rows as `waiting_approval`: they see, edit and delete only their own until it
+is approved, and the review never sees it before that.
+
+**Retiring the owner's secrets.** Generate two new tokens (`openssl rand -hex 24`) and keep them. Store their
+hashes (`printf %s "$TOKEN" | sha256sum`) with
+`wrangler d1 execute DB --remote --command "UPDATE users SET token_hash = '<hash>', mcp_token_hash = '<hash>' WHERE id = 1"`,
+sign in to the app and add the connector with the new tokens, then `wrangler secret delete APP_TOKEN` and
+`MCP_TOKEN`. Without the `MCP_TOKEN` secret the app can no longer show the connector URL, so keep your own copy.
 
 ## The coach review loop
 
@@ -111,7 +129,8 @@ allowances are shared across the account either way.
 
 ## Planned: one shared database, with a `user_id` on every row
 
-This is not built yet. It is tracked in the epic [#191](https://github.com/dlamagna/climbing-app/issues/191)
+This is being built in steps: the database, the scoped handle and per-user tokens are in place, but there is no
+command to add a user yet. It is tracked in the epic [#191](https://github.com/dlamagna/climbing-app/issues/191)
 and its parts. The goal is to remove the database cap: adding a person should cost no database allowance.
 
 **Design**
@@ -127,8 +146,8 @@ and its parts. The goal is to remove the database cap: adding a person should co
   the user's id, so `DEFAULT 1` is never relied on, #208) and refuses, when preparing, anything it cannot prove scoped (comments, comma joins, tables without `user_id`, REPLACE, ...); a differential test runs every statement the worker prepares against two users. `ScopedDb` has
   a private field, so passing a raw `D1Database` is a compile error (`worker/scoped.typecheck.ts` proves it).
   `worker/scopedGuard.test.ts` fails when a file outside the bootstrap touches `D1Database` or `env.DB`. Tests use `twoUsers()` from `worker/testkit.ts`. The REST API and the shared
-  modules take the handle (#183): `worker/requestDb.ts` makes it once per request and `env.db` carries it. Every request
-  is still the owner's until #185.
+  modules take the handle (#183): `worker/requestDb.ts` makes it once per request, for the token's user, and `env.db`
+  carries it.
 - **Free-form SQL is the owner's only** (#184). Per-request scoped views do not isolate it: a schema-qualified
   name reaches the real table, and `users`, `sqlite_master` and `pragma_*` stay readable (spike #213). So the
   `query` tool (and `get_schema`, which exists to write it) is listed and runs only when the request's user has
@@ -137,12 +156,10 @@ and its parts. The goal is to remove the database cap: adding a person should co
   `_`-tables and `app_feedback` by name. That filter limits what the owner's Claude sees; it is not what keeps
   members out. Members (and the owner) have `get_report` (`worker/reports.ts`): fixed, parameterised reports run
   through the scoped handle. The issue tools, `resolve_feedback` and feedback triage in the daily review are also
-  hidden from members. The REST API still decides owner-only features by deployment (`isOwnerInstance`); that
-  changes with per-user sign-in (#185, #186). `worker/mcpTwoUsers.test.ts` tries every MCP tool as a second user.
-- A token identifies a user: the lookup by token hash replaces the single `APP_TOKEN` / `MCP_TOKEN` check
-  (constant-time compare, inactive users rejected with the same 401 as unknown ones). The owner's existing
-  secrets keep working as user 1 (#185).
-- Per-user coach switch, routines, feedback and connector tracking (#186).
+  hidden from members. The REST API decides owner-only features by the same role (`isAppOwner`).
+  `worker/mcpTwoUsers.test.ts` tries every MCP tool as a second user.
+- A token identifies a user (#185, see [Auth](#auth)).
+- Per-user coach switch, routines and connector tracking (#186).
 - Commands to add, deactivate, export and delete a user (#187), and an import of the existing instance
   databases as users (#188). Per-instance deploys are then retired, leaving one Worker and one migration run
   per merge (#189).
