@@ -1,39 +1,28 @@
 // Isolation safety net for the shared database (#192): no link between rows ever crosses users (item 4), and two
 // users sending the same client keys never see or replay each other's writes (item 5). Made-up data only.
-import { createHash } from "node:crypto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import * as requestDb from "./requestDb";
 import { resetCooldowns } from "./routines";
-import { APP_TOKEN, MCP_TOKEN, migratedSqlite, polyfillTimingSafeEqual, testApp, type Reply, type TestApp } from "./testkit";
+import { APP_TOKEN, MCP_TOKEN, addUser, migratedSqlite, polyfillTimingSafeEqual, testApp, type Reply, type TestApp } from "./testkit";
 
 beforeAll(polyfillTimingSafeEqual);
 
 const A = 1;
 const B = 2;
 type User = typeof A | typeof B;
-const D = "2031-03-10";
+const D = "2020-03-10";
 const MARK = "alpha"; // in every piece of text user A writes
 const NOBODY = 999_999; // an id no row has
 
-// Signs a request in as A or B. With per-user tokens (#185) B sends its own; while the worker still has
-// requestUserId (every token is the owner's) the test replaces that instead.
+// A sends the Worker secrets, B their own tokens.
 let t: TestApp;
-let user: User;
-const fixedUser = requestDb as unknown as { requestUserId?: () => number };
-const tokens = { app: `test-app-token-${"b".repeat(24)}`, mcp: `test-mcp-token-${"b".repeat(24)}` };
-const sha = (s: string) => createHash("sha256").update(s).digest("hex");
-const tokenFor = (who: User, kind: "app" | "mcp") => {
-  user = who;
-  const shared = kind === "app" ? APP_TOKEN : MCP_TOKEN;
-  return who === A || fixedUser.requestUserId ? shared : tokens[kind];
-};
+let tokens: ReturnType<typeof addUser>;
+const tokenFor = (who: User, kind: "app" | "mcp") => (who === B ? tokens[kind] : kind === "app" ? APP_TOKEN : MCP_TOKEN);
 
 beforeEach(() => {
   resetCooldowns();
   t = testApp();
-  t.sqlite.prepare("INSERT INTO users (id, token_hash, mcp_token_hash) VALUES (?, ?, ?)").run(B, sha(tokens.app), sha(tokens.mcp));
+  tokens = addUser(t.sqlite, B);
   t.sqlite.exec(`INSERT INTO profile (key, value, user_id) VALUES ('coach_enabled', 'on', ${A}), ('coach_enabled', 'on', ${B})`);
-  if (fixedUser.requestUserId) vi.spyOn(fixedUser as Required<typeof fixedUser>, "requestUserId").mockImplementation(() => user);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -103,7 +92,7 @@ describe("the links between rows", () => {
 
 describe("a link to another user's row", () => {
   let ids: Record<"session" | "plan" | "injury" | "run", number>;
-  let own: Record<"session" | "injury", number>;
+  let own: Record<"session" | "plan" | "injury", number>;
 
   beforeEach(async () => {
     await ok(send(A, "POST", "/plan", { date: D, title: `${MARK} plan` }));
@@ -112,7 +101,9 @@ describe("a link to another user's row", () => {
     const injury = (await ok(send(A, "POST", "/injuries", { body_part: `${MARK} finger`, started_on: D, pain: 3, session_id: s }))).id;
     expect((await tool(A, "record_coach_run", { outcome: "no_change" })).isError).toBe(false);
     ids = { session: s, plan, injury, run: Number(t.rows(`SELECT id FROM coach_runs WHERE user_id = ${A}`)[0].id) };
+    await ok(send(B, "POST", "/plan", { date: D, title: "B plan" }));
     own = {
+      plan: Number(t.rows(`SELECT id FROM plan WHERE user_id = ${B}`)[0].id),
       session: (await ok(send(B, "POST", "/sessions", session()))).id,
       injury: (await ok(send(B, "POST", "/injuries", { body_part: "wrist", started_on: D }))).id,
     };
@@ -122,14 +113,14 @@ describe("a link to another user's row", () => {
   const snapshot = () => Object.fromEntries(SNAPSHOT.map((table) => [table, t.rows(`SELECT * FROM ${table} ORDER BY rowid`)]));
 
   // Each write by B that takes an id, given the id to link to.
-  type Write = (id: number) => Promise<{ refused: boolean; reply: string }>;
+  type Write = (id: number) => Promise<{ refused: boolean; accepted: boolean; reply: string }>;
   const rest = (method: string, path: () => string, body: (id: number) => unknown, at?: (id: number) => string): Write => async (id) => {
     const r = await send(B, method, at ? at(id) : path(), body(id));
-    return { refused: r.status === 400 || r.status === 404, reply: `${r.status} ${JSON.stringify(r.body)}` };
+    return { refused: r.status === 400 || r.status === 404, accepted: r.status === 200, reply: `${r.status} ${JSON.stringify(r.body)}` };
   };
   const mcp = (name: string, args: (id: number) => Record<string, unknown>): Write => async (id) => {
     const r = await tool(B, name, args(id));
-    return { refused: r.isError, reply: r.text };
+    return { refused: r.isError, accepted: !r.isError, reply: r.text };
   };
   const WRITES: [string, keyof typeof ids, Write][] = [
     ["POST /sessions plan_id", "plan", rest("POST", () => "/sessions", (id) => session({ plan_id: id }))],
@@ -139,7 +130,7 @@ describe("a link to another user's row", () => {
     ["POST /injuries session_id", "session", rest("POST", () => "/injuries", (id) => ({ body_part: "toe", started_on: D, session_id: id }))],
     ["report_injury session_id", "session", mcp("report_injury", (id) => ({ body_part: "toe", session_id: id }))],
     ["POST /injuries/:id/updates", "injury", rest("POST", () => "", () => ({ date: D, pain: 9 }), (id) => `/injuries/${id}/updates`)],
-    ["PUT /checkins injuries", "injury", rest("PUT", () => "/checkins/2031-03-11", (id) => ({ injuries: [{ injury_id: id, pain: 9 }] }))],
+    ["PUT /checkins injuries", "injury", rest("PUT", () => "/checkins/2020-03-11", (id) => ({ injuries: [{ injury_id: id, pain: 9 }] }))],
     ["add_injury_update", "injury", mcp("add_injury_update", (id) => ({ injury_id: id, pain: 9, date: D }))],
   ];
 
@@ -154,6 +145,9 @@ describe("a link to another user's row", () => {
     const after = snapshot();
     expect({ ...after, checkins: [] }).toEqual({ ...before, checkins: [] });
     expect(crossed()).toEqual([]);
+    // Positive control: the same write with B's own id goes through, so the refusal was about whose row it is.
+    const mine = await write(own[target]);
+    expect(mine.accepted, mine.reply).toBe(true);
   });
 
   it("is not made by a new session's quick-added injury and test results", async () => {
@@ -192,7 +186,7 @@ describe("a link to another user's row", () => {
     t.sqlite.exec(
       `UPDATE sessions SET plan_id = ${ids.plan} WHERE id = ${own.session};
        UPDATE injuries SET session_id = ${ids.session} WHERE id = ${own.injury};
-       INSERT INTO injury_updates (injury_id, date, pain, note, user_id) VALUES (${ids.injury}, '2031-03-09', 9, 'planted', ${B});
+       INSERT INTO injury_updates (injury_id, date, pain, note, user_id) VALUES (${ids.injury}, '2020-03-09', 9, 'planted', ${B});
        INSERT INTO benchmarks (date, name, value, session_id, user_id) VALUES ('${D}', 'planted', '1', ${ids.session}, ${B});
        INSERT INTO coach_questions (question, expires_on, run_id, user_id) VALUES ('planted?', '2031-03-20', ${ids.run}, ${B});`,
     );
@@ -200,7 +194,7 @@ describe("a link to another user's row", () => {
       "benchmarks.session_id", "coach_questions.run_id", "injuries.session_id", "injury_updates.injury_id", "sessions.plan_id",
     ]);
     const paths = [
-      `/today?date=${D}`, `/history?from=2031-03-01&to=${D}`, "/injuries", `/plan?from=2031-03-01&today=${D}`,
+      `/today?date=${D}`, `/history?from=2020-03-01&to=${D}`, "/injuries", `/plan?from=2020-03-01&today=${D}`,
       `/sessions/${own.session}`, "/benchmarks", "/session-notes", "/coach/runs", "/export",
     ];
     for (const path of paths) expect(JSON.stringify(await ok(send(B, "GET", path))), path).not.toContain(MARK);

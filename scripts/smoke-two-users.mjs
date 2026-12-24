@@ -42,10 +42,14 @@ let dev;
 let log = "";
 process.on("exit", () => {
   // Its own process group, so workerd goes with it.
-  if (dev?.pid && dev.exitCode === null) process.kill(-dev.pid, "SIGKILL");
+  try {
+    if (dev?.pid) process.kill(-dev.pid, "SIGKILL");
+  } catch {
+    // the group is gone already
+  }
   rmSync(work, { recursive: true, force: true });
 });
-for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(1));
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(1));
 
 function check(ok, message) {
   if (ok) return;
