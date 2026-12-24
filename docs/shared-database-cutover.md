@@ -12,16 +12,14 @@ deletes the feedback they sent, which is kept in your database.
 
 ## Not before
 
-Don't start until these are deployed, because without them the person cannot use the new account:
+Don't start until these are done:
 
-- **Per-user tokens (#185, done):** the Worker finds the user from the token, by the SHA-256 in `users.token_hash`
-  (app) and `users.mcp_token_hash` (connector). The import creates the user with neither, so they cannot sign in
-  until step 7.
-- **A command that gives an existing user new tokens (#187, "rotate"):** it has to work for a user the import
-  created. Step 7 has the manual way until then.
-- **Per-user coach switch, routines and connector tracking (#186).**
-- Nice to have from #187: exporting and deleting one user, to undo a single import without Time Travel. Deleting a
-  user should also delete their row in `_imports`, or the same instance id cannot be imported again.
+- **Per-user tokens (#185) and the user commands (#187)** are deployed. The import creates the user without
+  tokens, so they cannot sign in until `rotate` in step 7.
+- **Per-user coach switch, routines and connector tracking (#186)** are deployed.
+- **Decide what happens to the feedback they sent from their instance (#209), before the first import.** It is
+  stored in your rows as coming from `u2`, not from the new user, so `users.mjs export` and `delete` of that user
+  both miss it. The table `_imports` records which instance became which user.
 
 ## What is imported
 
@@ -52,6 +50,7 @@ your shell has a `CLOUDFLARE_API_TOKEN` for another account, prefix the `wrangle
 
 ```sh
 umask 077
+export WRANGLER_WRITE_LOGS=false   # wrangler's log file would keep another copy of their data
 mkdir -p .instances/exports
 ```
 
@@ -178,24 +177,27 @@ npx wrangler d1 time-travel restore climbing --bookmark=<bookmark from step 5>
 ```
 
 A restore rolls back **everyone**: whatever anybody logged after the bookmark is lost, and after step 7 that
-includes the moved person's new entries. Deleting only the new user needs #187's delete command; until it exists,
-the restore is the only way.
+includes the moved person's new entries. If only the new user's rows are wrong, delete just that user instead:
+
+```sh
+node scripts/users.mjs delete <user id>
+```
+
+It exports their rows first, then removes them and their `_imports` record, so the instance can be imported again.
 
 `verify` prints the user id. It only works until they start using the new app.
 
 ### 7. Send the new link
 
-Give that user id new tokens (#187). Until that command exists: run `openssl rand -hex 24` twice, keep both in your
-password manager, and store only their hashes (`printf %s "$TOKEN" | sha256sum`):
+Give that user id (printed by `verify`) its tokens:
 
 ```sh
-npx wrangler d1 execute DB --remote --command "UPDATE users SET token_hash = '<app hash>', mcp_token_hash = '<connector hash>' WHERE id = <user id>"
+node scripts/users.mjs rotate <user id> --url <shared app address>
 ```
 
-Send privately the setup link, `<shared app address>/#setup=<app token>`, and the connector URL,
-`<shared app address>/mcp/<connector token>`. The shared app is at a
-different address, so it is a fresh install: they open the link, add it to the home screen, add the new Claude
-connector (and remove the old one), and enter their routine trigger again if they use automatic reviews.
+It prints the setup link and connector URL once; send them privately. The shared app is at a different address,
+so it is a fresh install: they open the link, add it to the home screen, add the new Claude connector (and remove
+the old one), and enter their routine trigger again if they use automatic reviews.
 
 ### 8. Keep the old instance
 
