@@ -121,15 +121,24 @@ and its parts. The goal is to remove the database cap: adding a person should co
 - Tables with surrogate keys get a `user_id` column (#180). Tables with natural keys are rebuilt so the key
   becomes `(user_id, <old key>)` (#181), so two people can each have a check-in for the same date.
 - A **scoped database handle** wraps `D1Database` and adds the user filter to every query, so the code can't
-  forget it (#182). The REST API and the MCP tools, including the generic `query` tool, move onto it and stop
-  using the raw database (#183, #184). The handle is `worker/scoped.ts`: `scoped(env.DB, userId)` once per
+  forget it (#182). The REST API and the MCP tools are on it and no longer use the raw database (#183, #184); the
+  one exception is the owner's `query` tool, below. The handle is `worker/scoped.ts`: `scoped(env.DB, userId)` once per
   request; it rewrites every statement (reads see only the user's rows, writes touch only them, inserts carry
   the user's id, so `DEFAULT 1` is never relied on, #208) and refuses, when preparing, anything it cannot prove scoped (comments, comma joins, tables without `user_id`, REPLACE, ...); a differential test runs every statement the worker prepares against two users. `ScopedDb` has
   a private field, so passing a raw `D1Database` is a compile error (`worker/scoped.typecheck.ts` proves it).
-  `worker/scopedGuard.test.ts` fails when a file outside the bootstrap touches `D1Database` or `env.DB`, with a
-  shrinking list of files not yet converted. Tests use `twoUsers()` from `worker/testkit.ts`. The REST API and the shared
+  `worker/scopedGuard.test.ts` fails when a file outside the bootstrap touches `D1Database` or `env.DB`. Tests use `twoUsers()` from `worker/testkit.ts`. The REST API and the shared
   modules take the handle (#183): `worker/requestDb.ts` makes it once per request and `env.db` carries it. Every request
-  is still the owner's until #185, and the `query` tool still reads the raw database (#184).
+  is still the owner's until #185.
+- **Free-form SQL is the owner's only** (#184). Per-request scoped views do not isolate it: a schema-qualified
+  name reaches the real table, and `users`, `sqlite_master` and `pragma_*` stay readable (spike #213). So the
+  `query` tool (and `get_schema`, which exists to write it) is listed and runs only when the request's user has
+  `users.is_owner`; `ownerQuery` in `worker/requestDb.ts` checks it again where the raw database is read. It reads
+  every user's rows, the owner's included by `user_id = 1`, and refuses `users`, `pragma_*`, `sqlite_*`,
+  `_`-tables and `app_feedback` by name. That filter limits what the owner's Claude sees; it is not what keeps
+  members out. Members (and the owner) have `get_report` (`worker/reports.ts`): fixed, parameterised reports run
+  through the scoped handle. The issue tools, `resolve_feedback` and feedback triage in the daily review are also
+  hidden from members. The REST API still decides owner-only features by deployment (`isOwnerInstance`); that
+  changes with per-user sign-in (#185, #186). `worker/mcpTwoUsers.test.ts` tries every MCP tool as a second user.
 - A token identifies a user: the lookup by token hash replaces the single `APP_TOKEN` / `MCP_TOKEN` check
   (constant-time compare, inactive users rejected with the same 401 as unknown ones). The owner's existing
   secrets keep working as user 1 (#185).

@@ -291,6 +291,34 @@ describe("read tools change nothing", () => {
     expect(r.text).not.toMatch(/_routine_secrets/);
   });
 
+  tool("get_report", async () => {
+    addSession({ date: YESTERDAY, type: "boulder", duration_min: 60, rpe: 5 });
+    addSession({ date: "2031-02-01", type: "lead" });
+    addBenchmark();
+    const before = snapshot();
+    const r = await call("get_report", { report: "sessions", from: YESTERDAY, to: TODAY });
+    expect(r.json).toEqual([expect.objectContaining({ date: YESTERDAY, type: "boulder", load: 300 })]);
+    expect((await call("get_report", { report: "load_by_type" })).json).toHaveLength(2);
+    expect((await call("get_report", { report: "benchmarks", name: "Test hang" })).json).toHaveLength(1);
+    expect((await call("get_report", { report: "benchmarks", name: "Other" })).json).toEqual([]);
+    for (const report of ["checkins", "hangs", "injuries", "injury_updates", "plan", "coach_notes", "daily_load"]) {
+      expect((await call("get_report", { report })).isError, report).toBe(false);
+    }
+    expect(changedTables(before)).toEqual([]);
+  });
+
+  it("get_report: caps the result at 500 rows, and bad arguments are errors", async () => {
+    t.sqlite.exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 501) INSERT INTO benchmarks (date, name, value) SELECT '2031-01-01', 'Test', i FROM n");
+    const r = await call("get_report", { report: "benchmarks" });
+    expect(r.json.truncated).toBe(true);
+    expect(r.json.rows).toHaveLength(500);
+    await refused("get_report", {}, /report must be one of/);
+    await refused("get_report", { report: "toString" }, /report must be one of/);
+    await refused("get_report", { report: "users" }, /report must be one of/);
+    await refused("get_report", { report: "plan", from: "yesterday" }, /from must be/);
+    await refused("get_report", { report: "benchmarks", name: 5 }, /name must be text/);
+  });
+
   tool("query", async () => {
     addSession({ type: "boulder", rpe: 5 });
     addSession({ type: "lead", rpe: 6 });

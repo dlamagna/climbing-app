@@ -3,6 +3,7 @@
 // Until tokens identify users (#185) every request is the owner's.
 import { SCOPED_TABLES, type ScopedDb, scoped } from "./scoped";
 import type { FeedbackService } from "./sharedFeedback";
+import { getUser, isOwnerUser } from "./users";
 
 export interface Env {
   DB: D1Database;
@@ -32,6 +33,15 @@ export const OWNER_ID = 1;
 export const requestUserId = (): number => OWNER_ID;
 
 export const userEnv = (env: Env, userId: number): UserEnv => ({ ...env, db: scoped(env.DB, userId) });
+
+/** Whether the request's user is the owner (users.is_owner). No users row means no. */
+export const isOwnerRequest = async (env: UserEnv): Promise<boolean> => isOwnerUser(await getUser(env.DB, env.db.userId));
+
+/** SQL written by Claude for the MCP query tool. It reads every user's rows, so only the owner's requests run it. */
+export async function ownerQuery(env: UserEnv, sql: string): Promise<Record<string, unknown>[]> {
+  if (!(await isOwnerRequest(env))) throw new Error("query is only for the app's owner, use get_report");
+  return (await env.DB.prepare(sql).all<Record<string, unknown>>()).results;
+}
 
 /** A table's columns, for a CSV header even when the user has no rows. The name must be one of SCOPED_TABLES. */
 export async function tableColumns(env: Env, table: string): Promise<string[]> {

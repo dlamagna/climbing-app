@@ -1,7 +1,6 @@
 // Structural guard (#182, #208): application code must not touch the raw database. The only code that may name
-// D1Database or read env.DB is the bootstrap that builds the scoped handle. Files that still do (until the REST routes
-// and MCP tools are converted, #183 and #184) are listed in LEGACY; the list may only shrink: a new file is rejected,
-// and a listed file that no longer touches the raw database must be removed from it.
+// D1Database or read env.DB is the bootstrap that builds the scoped handle and holds the few unscoped reads (the
+// schema, and the owner's query tool). Nothing else may: the REST routes (#183) and MCP tools (#184) are converted.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -19,12 +18,10 @@ const blank = (src: string) =>
 const hitsRaw = (src: string) => BRACKET.test(src) || NAMES.test(blank(src));
 
 // Bootstrap and compile-time checks that legitimately name the raw types.
-// requestDb.ts declares the bindings and makes the handle; its other reads are of the schema, not of user rows.
+// requestDb.ts declares the bindings and makes the handle; its other reads are of the schema, plus ownerQuery, the
+// MCP query tool, which checks that the request is the owner's.
 // users.ts looks users up by token before any handle exists, and works on the users table, which has no user_id.
 const ALLOWED = new Set(["scoped.ts", "scoped.typecheck.ts", "users.ts", "requestDb.ts"]);
-
-// To be emptied by #184: mcp.ts still runs the owner's free-form `query` tool on the raw database. Do not add to it.
-const LEGACY = new Set(["mcp.ts"]);
 
 // Comments may mention the names; only code counts.
 const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/.*$/gm, "");
@@ -33,14 +30,9 @@ const files = readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".
 const touching = files.filter((f) => hitsRaw(code(readFileSync(join(dir, f), "utf8"))));
 
 describe("raw database access (#182)", () => {
-  it("only the bootstrap files and the legacy list touch the raw database", () => {
-    const unexpected = touching.filter((f) => !ALLOWED.has(f) && !LEGACY.has(f));
+  it("only the bootstrap files touch the raw database", () => {
+    const unexpected = touching.filter((f) => !ALLOWED.has(f));
     expect(unexpected, "use the ScopedDb handle (worker/scoped.ts) instead of D1Database / env.DB").toEqual([]);
-  });
-
-  it("the legacy list only holds files that still need converting", () => {
-    const stale = [...LEGACY].filter((f) => !touching.includes(f));
-    expect(stale, "remove these from LEGACY").toEqual([]);
   });
 
   it("the guard sees raw access (it is not matching nothing)", () => {

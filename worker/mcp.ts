@@ -6,10 +6,10 @@ import { COACH_KEY, COACH_OFF_MESSAGE, coachEnabled } from "./coachSwitch";
 import { markConnectorUsed } from "./connector";
 import { type UserEnv, type PlanEntry, addCoachNote, getProfile, insertSession, overview, resolveGym, setPlan, updateProfile } from "./db";
 import { isIsoDate } from "./injury-dates";
-import { isOwnerInstance } from "./instance";
-import { schemaSql } from "./requestDb";
+import { isOwnerRequest, ownerQuery, schemaSql } from "./requestDb";
+import { REPORT_TOOL } from "./reports";
 import { ISSUE_LABELS, PRIORITIES, PRIORITY_TEXT, createIssue, githubEnabled, listIssues, listMilestones } from "./github";
-import { type Tool, dateSchema, today } from "./mcp-common";
+import { type McpEnv, type Tool, dateSchema, isTriage, today } from "./mcp-common";
 import { CHECKLIST_TOOL, InvalidParams, d1ChecklistLoader, handlePromptRequest } from "./mcp-prompts";
 import { COACH_TOOLS } from "./mcp-coach";
 import { WRITE_TOOLS } from "./mcp-writes";
@@ -182,12 +182,15 @@ grade in each system of that discipline: Font and V for boulders, French and YDS
 Compare and track grades through grade.index and grade_progress, not the raw text: "6C" and "V5" are about the same, and
 "6c" on a lead session is a French route grade. Never compare or convert across boulder and route, the scales
 don't map onto each other. A session with max_grade but no grade has text that isn't a grade (e.g. "project").
-convert_grade converts a single grade, e.g. to write the plan in the system the climber's gym uses.
+convert_grade converts a single grade, e.g. to write the plan in the system the climber's gym uses.`;
 
-Use query for ad-hoc analysis (read-only SQL, SQLite dialect; call get_schema first: its column
+const QUERY_INSTRUCTIONS = `Use query for ad-hoc analysis (read-only SQL, SQLite dialect; call get_schema first: its column
 comments, with units and scales, come from the server code, since the database itself keeps none).`;
 
-// Owner instance only (#148): added instances have no issue or feedback triage.
+const REPORT_INSTRUCTIONS = `Use get_report for history beyond get_overview (sessions, check-ins, load, benchmarks and more over
+any date range).`;
+
+// The owner on the owner's instance only (#148, #184): nobody else has issue or feedback triage.
 const TRIAGE_INSTRUCTIONS = `If report_issue is available, it files issues on the app's own GitHub repo: feature ideas and bugs about
 this app, never training notes or personal data (the repo is public). Call list_issues first to avoid
 duplicates, and write the issue so a developer can act on it. Give it a priority (${PRIORITY_TEXT}) and a
@@ -195,7 +198,8 @@ milestone when one fits; it is added to the roadmap issue. App feedback the clim
 in start_daily_review's changes.new_feedback, with the priority the climber picked (null = not picked, choose
 one); record what you did with each one with resolve_feedback.`;
 
-const instructions = (env: UserEnv) => (isOwnerInstance(env) ? `${BASE_INSTRUCTIONS}\n\n${TRIAGE_INSTRUCTIONS}` : BASE_INSTRUCTIONS);
+const instructions = (env: McpEnv) =>
+  [BASE_INSTRUCTIONS, env.isOwner ? QUERY_INSTRUCTIONS : REPORT_INSTRUCTIONS, ...(isTriage(env) ? [TRIAGE_INSTRUCTIONS] : [])].join("\n\n");
 
 function readOnlySql(sql: string): string {
   const s = sql.trim().replace(/;\s*$/, "");
@@ -209,10 +213,14 @@ function readOnlySql(sql: string): string {
   // Feedback from other users is private until the owner approves it (#147): the connector never reads that table,
   // so unapproved or rejected text can't reach a Claude run. Approved items arrive through the review's payload.
   if (/app_feedback/i.test(s)) throw new Error("app_feedback can't be queried: feedback reaches the review through start_daily_review.");
+  // users holds the token hashes; pragma_* functions and sqlite_* tables describe the database itself (#184).
+  if (/(?<![A-Za-z0-9])(?:users(?![A-Za-z0-9])|pragma_|sqlite_)/i.test(s)) throw new Error("users, pragma_* and sqlite_* can't be queried.");
   return s;
 }
 
-const issuesEnabled = (env: UserEnv) => isOwnerInstance(env) && githubEnabled(env);
+const issuesEnabled = (env: McpEnv) => isTriage(env) && githubEnabled(env);
+// The owner's tools: query reads every user's rows, and get_schema is only there to write it (#184).
+const ownerOnly = (env: McpEnv) => env.isOwner;
 
 const TOOLS: Tool[] = [
   {
@@ -239,8 +247,10 @@ const TOOLS: Tool[] = [
       "The database schema: CREATE statements with a comment per column (meaning, units, scales; maintained in the server code, since D1 strips SQL comments). Use before writing SQL for `query`.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
+    enabled: ownerOnly,
     run: async (_a, env) => {
-      return annotateSchema((await schemaSql(env)).filter((sql) => !/app_feedback/i.test(sql)));
+      // Without the tables query cannot reach.
+      return annotateSchema((await schemaSql(env)).filter((sql) => !/app_feedback|^\s*CREATE TABLE\s+"?users\b/i.test(sql)));
     },
   },
   {
@@ -252,11 +262,13 @@ const TOOLS: Tool[] = [
       required: ["sql"],
     },
     annotations: { readOnlyHint: true },
+    enabled: ownerOnly,
     run: async (a, env) => {
-      const { results } = await env.DB.prepare(readOnlySql(a.sql)).all();
+      const results = await ownerQuery(env, readOnlySql(a.sql));
       return results.length > 500 ? { truncated: true, rows: results.slice(0, 500) } : results;
     },
   },
+  REPORT_TOOL,
   {
     name: "convert_grade",
     description:
@@ -529,11 +541,11 @@ const TOOLS: Tool[] = [
   },
 ];
 
-const tools = (env: UserEnv) => TOOLS.filter((t) => !t.enabled || t.enabled(env));
+const tools = (env: McpEnv) => TOOLS.filter((t) => !t.enabled || t.enabled(env));
 
 type JsonRpc = { jsonrpc: "2.0"; id?: string | number | null; method?: string; params?: any };
 
-async function handleMessage(msg: JsonRpc, env: UserEnv): Promise<object | null> {
+async function handleMessage(msg: JsonRpc, env: McpEnv): Promise<object | null> {
   const isRequest = msg.id !== undefined && msg.id !== null;
   if (!isRequest) return null; // notifications and client responses need no reply
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id: msg.id, result });
@@ -595,7 +607,8 @@ export async function handleMcp(req: Request, env: UserEnv): Promise<Response> {
     return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
   }
   const messages = Array.isArray(body) ? body : [body];
-  const replies = (await Promise.all(messages.map((m) => handleMessage(m, env)))).filter((r) => r !== null);
+  const mcpEnv: McpEnv = { ...env, isOwner: await isOwnerRequest(env) };
+  const replies = (await Promise.all(messages.map((m) => handleMessage(m, mcpEnv)))).filter((r) => r !== null);
   if (replies.length === 0) return new Response(null, { status: 202 });
   return Response.json(Array.isArray(body) ? replies : replies[0]);
 }
