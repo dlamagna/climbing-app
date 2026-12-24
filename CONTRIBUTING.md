@@ -51,6 +51,9 @@ npm run test:migrations # every migration on a local D1: empty, and with made-up
 npm run test:e2e    # browser tests (e2e/): builds, then runs the app on a local worker with an empty database
 ```
 
+Before a release, also run `node scripts/smoke-two-users.mjs`: two users on a local worker, each seeing only
+their own data through the app API and the connector. It is not part of CI.
+
 The browser tests need Chromium once: `npx playwright install chromium` (on a fresh Linux machine,
 `npx playwright install --with-deps chromium` also installs the system libraries it needs). The test
 server script is POSIX only (macOS, Linux). They use their own worker config
