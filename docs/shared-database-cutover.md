@@ -12,14 +12,14 @@ deletes the feedback they sent, which is kept in your database.
 
 ## Not before
 
-Don't start until all of these are deployed, because without them the person cannot use the new account:
+Don't start until these are deployed, because without them the person cannot use the new account:
 
-- **Per-user tokens (#185):** the Worker finds the user from the token. It must accept an app token and a
-  connector token whose SHA-256 hashes are in `users.token_hash` and `users.mcp_token_hash`.
-- **A command that gives an existing user new tokens (#187, "rotate"):** the import creates the user with no
-  tokens. It has to work for a user id it did not create, store only the hashes and print the setup link and
-  connector URL once.
-- **Per-user coach switch, routines and feedback (#186).**
+- **Per-user tokens (#185, done):** the Worker finds the user from the token, by the SHA-256 in `users.token_hash`
+  (app) and `users.mcp_token_hash` (connector). The import creates the user with neither, so they cannot sign in
+  until step 7.
+- **A command that gives an existing user new tokens (#187, "rotate"):** it has to work for a user the import
+  created. Step 7 has the manual way until then.
+- **Per-user coach switch, routines and connector tracking (#186).**
 - Nice to have from #187: exporting and deleting one user, to undo a single import without Time Travel. Deleting a
   user should also delete their row in `_imports`, or the same instance id cannot be imported again.
 
@@ -37,6 +37,8 @@ Don't start until all of these are deployed, because without them the person can
 | Routine trigger (`_routine_secrets`) | **not** imported: they enter it again |
 
 Feedback they sent from the instance to *your* database is not part of their export and stays where it is (#209).
+The shared app lists a member's feedback from your rows, so neither that nor the feedback imported under their own
+user shows up in their app until #209 moves it.
 
 The import runs as one transaction and checks itself at the end: row counts per table, summed training load,
 links, that only the new user's rows were added, and that there is still exactly one owner. If a check fails,
@@ -146,7 +148,15 @@ don't send the link: restore the bookmark from step 5 (this rolls back everyone)
 
 ### 7. Send the new link
 
-Give that user id new tokens (#187) and send the setup link and connector URL privately. The shared app is at a
+Give that user id new tokens (#187). Until that command exists: run `openssl rand -hex 24` twice, keep both in your
+password manager, and store only their hashes (`printf %s "$TOKEN" | sha256sum`):
+
+```sh
+npx wrangler d1 execute DB --remote --command "UPDATE users SET token_hash = '<app hash>', mcp_token_hash = '<connector hash>' WHERE id = <user id>"
+```
+
+Send privately the setup link, `<shared app address>/#setup=<app token>`, and the connector URL,
+`<shared app address>/mcp/<connector token>`. The shared app is at a
 different address, so it is a fresh install: they open the link, add it to the home screen, add the new Claude
 connector (and remove the old one), and enter their routine trigger again if they use automatic reviews.
 
