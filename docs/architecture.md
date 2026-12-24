@@ -73,7 +73,8 @@ screen: the owner sends a private setup link, opening it stores the token on the
 as Worker secrets and the connector URL in the app (it contains `MCP_TOKEN`). On an added instance
 (`INSTANCE_ID`) its user 1 owns the data but has no issue tools, triage, approval or issue worker. A member's
 feedback is stored in the owner's rows as `waiting_approval`: they see, edit and delete only their own until it
-is approved, and the review never sees it before that.
+is approved, and the review never sees it before that. Each sender can have 10 items waiting. A member's export
+and deletion include their items (`source_instance = 'user:N'`).
 
 **Retiring the owner's secrets.** Generate two new tokens (`openssl rand -hex 24`) and keep them. Store their
 hashes (`printf %s "$TOKEN" | sha256sum`) with
@@ -129,8 +130,8 @@ allowances are shared across the account either way.
 
 ## Planned: one shared database, with a `user_id` on every row
 
-This is being built in steps: the database, the scoped handle and per-user tokens are in place, but there is no
-command to add a user yet. It is tracked in the epic [#191](https://github.com/dlamagna/climbing-app/issues/191)
+This is being built in steps: the database, the scoped handle, per-user tokens and the commands to manage users
+are in place; the import of instance databases is not. It is tracked in the epic [#191](https://github.com/dlamagna/climbing-app/issues/191)
 and its parts. The goal is to remove the database cap: adding a person should cost no database allowance.
 
 **Design**
@@ -160,8 +161,10 @@ and its parts. The goal is to remove the database cap: adding a person should co
   `worker/mcpTwoUsers.test.ts` tries every MCP tool as a second user.
 - A token identifies a user (#185, see [Auth](#auth)).
 - Per-user coach switch, routines and connector tracking (#186).
-- Commands to add, deactivate, export and delete a user (#187), and an import of the existing instance
-  databases as users (#188). Per-instance deploys are then retired, leaving one Worker and one migration run
+- `scripts/users.mjs` adds, deactivates, rotates, exports and deletes users (#187, runbook in
+  [instances.md](instances.md#users-of-the-shared-database)); a new user gets the presets in
+  `scripts/default-presets.json` (#212). An import of the existing instance databases as users is still to
+  come (#188). Per-instance deploys are then retired, leaving one Worker and one migration run
   per merge (#189).
 - Sign-in stays invite links only, permanently: no password, email or self sign-up. Recovery means the owner
   sends a new link, so rotating a user's tokens has to be quick.

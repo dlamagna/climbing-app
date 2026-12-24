@@ -54,11 +54,41 @@ If a step fails, fix the cause and run `npm run instance:new -- u2 --resume`. It
 tokens and repeats the remaining steps. Without `--resume`, the command refuses an id that already has a
 database or a token file.
 
-## Instances and users
+## Users of the shared database
 
-An instance holds one person: its `APP_TOKEN` and `MCP_TOKEN` are that person's. The shared database
-([architecture.md](architecture.md#auth)) instead gives each user their own tokens in one deployment; the commands
-to add users there do not exist yet (#187), so instances remain the way to add someone.
+The other way to add someone: a user in your own deployment's database, with their own two tokens
+([architecture.md](architecture.md#auth)). No new Worker or database. Instances keep working until they are
+retired (#189); don't give one person both.
+
+Tell the person that as the account owner you can read everything they log, and add their identifying details to
+the `PERSONAL_DENYLIST` secret first (step 1 of [Set up a new person](#set-up-a-new-person)). Deploy your own
+copy before adding anyone, so the database is migrated and the code is up to date.
+
+The commands need `npx wrangler login` (see [Before you start](#before-you-start)) and use the database in
+`wrangler.jsonc`. They refuse to run in CI.
+
+```sh
+node scripts/users.mjs add --url https://<your-app-address>   # or set CLIMBING_URL
+node scripts/users.mjs list
+node scripts/users.mjs deactivate 2                           # their tokens are refused from the next request
+node scripts/users.mjs reactivate 2
+node scripts/users.mjs rotate 2 --url https://<your-app-address>
+node scripts/users.mjs export 2                               # JSON; --format sql for INSERT statements
+node scripts/users.mjs delete 2                               # exports, then asks you to type the id
+```
+
+- `add` creates a member with the default timer presets and prints their **setup link** and **connector URL**.
+  Both contain a token and are shown only this once: only hashes are stored, and nothing is written to disk.
+- `rotate` is how someone recovers from a lost phone or a reinstall: new links, and the old tokens stop working.
+- `export` and `delete` include the feedback the person sent, which is stored with yours. Exports go to
+  `.users/exports/` (git-ignored, readable only by you) and leave out saved routine triggers. The SQL format
+  holds the rows only, not the `users` row.
+- `delete` removes every row of theirs. An empty, unusable `users` row stays, so their id is never given to
+  someone else. A script can pass `--confirm 2` instead of typing. `deactivate` first if they might still be
+  logging: anything written after the export is deleted too.
+- The owner (user 1) can't be deactivated, rotated or deleted. To change your own tokens, see
+  [architecture.md](architecture.md#auth).
+- `--local` runs a command against the local development database.
 
 ## Files on your machine
 
