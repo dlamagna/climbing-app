@@ -17,9 +17,10 @@ Don't start until these are done:
 - **Per-user tokens (#185) and the user commands (#187)** are deployed. The import creates the user without
   tokens, so they cannot sign in until `rotate` in step 7.
 - **Per-user coach switch, routines and connector tracking (#186)** are deployed.
-- **Decide what happens to the feedback they sent from their instance (#209), before the first import.** It is
-  stored in your rows as coming from `u2`, not from the new user, so `users.mjs export` and `delete` of that user
-  both miss it. The table `_imports` records which instance became which user.
+
+Feedback they already sent from their instance needs nothing done first (#209): it stays on your account, marked as
+coming from `u2`, and is not migrated. Known limit: `users.mjs export` and `delete` of the imported user do not
+include it. The table `_imports` records which instance became which user.
 
 ## What is imported
 
@@ -34,9 +35,9 @@ Don't start until these are done:
 | Feedback not handled yet | marked as waiting for approval, so no Claude run reads it |
 | Routine trigger (`_routine_secrets`) | **not** imported: they enter it again |
 
-Feedback they sent from the instance to *your* database is not part of their export and stays where it is (#209).
-The shared app lists a member's feedback from your rows, so neither that nor the feedback imported under their own
-user shows up in their app until #209 moves it.
+Feedback they sent from the instance to *your* database is not part of their export: it stays on your account with
+its `u2` marker (#209). The shared app lists a member's feedback from your rows under their user, so neither that nor
+the feedback imported under their own user shows up in their app.
 
 The import runs as one transaction and checks itself at the end: row counts per table, summed training load,
 links, that only the new user's rows were added, and that there is still exactly one owner. If a check fails,

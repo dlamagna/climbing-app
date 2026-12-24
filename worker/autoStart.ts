@@ -9,6 +9,8 @@
 //    version), the timer session counts from the first write TIMER_SETTLE_MIN minutes after it.
 // 2. Worker: the review that followed a session has recorded its run (record_coach_run is itself an MCP
 //    write). Start the issue worker only if GitHub has open issues it would work on (workerIssues).
+// Everything is one user's: env.db and their own trigger, so one user's failure never touches another's. Each user
+// gets at most MAX_AUTO_REVIEWS_PER_DAY automatic reviews a day (the worker follows a review, so it is bounded too).
 // Each start is claimed with one INSERT ... WHERE NOT EXISTS, so concurrent writes can't start it twice, and
 // is kept in routine_starts. A failed start isn't retried automatically: Run now on the Coach tab does that.
 
@@ -25,6 +27,8 @@ export const SESSION_WINDOW_HOURS = 12;
 export const TIMER_SETTLE_MIN = 10;
 // A started review that has recorded no run after this long counts as not completed (e.g. its usage ran out).
 export const REVIEW_GRACE_MIN = 90;
+// Automatic review starts per user in any 24 hours (#186). Run now is not counted or limited by this.
+export const MAX_AUTO_REVIEWS_PER_DAY = 5;
 const TIMER_SESSION = /:session$/; // client_id of a timer session (worker/timerSession.ts)
 
 export type StartedBy = "session" | "app";
@@ -49,14 +53,22 @@ export const workerStartText = (issues: number[] | null) =>
 
 const minutesSince = (stamp: string, now: Date) => (now.getTime() - Date.parse(stamp)) / 60_000;
 
-// Claims a start: inserts a 'starting' row unless `taken` finds one already. Returns its id, or null.
+// Claims a start: inserts a 'starting' row unless `taken` finds one already, or the user has had their daily
+// number of automatic reviews (counted in the same statement, so two writes can't both take the last one).
+// Returns its id, or null.
 async function claim(db: ScopedDb, routine: RoutineName, sessionId: number, taken: string, now: Date) {
+  const capped = routine === "review";
+  const dayAgo = nowStamp(new Date(now.getTime() - 24 * 60 * 60_000));
   const row = await db
     .prepare(
       `INSERT INTO routine_starts (routine, started_by, session_id, status, created_at)
-       SELECT ?, 'session', ?, 'starting', ? WHERE NOT EXISTS (${taken}) RETURNING id`,
+       SELECT ?, 'session', ?, 'starting', ? WHERE NOT EXISTS (${taken})${
+         capped
+           ? ` AND (SELECT COUNT(*) FROM routine_starts WHERE started_by = 'session' AND routine = 'review' AND created_at > ?) < ${MAX_AUTO_REVIEWS_PER_DAY}`
+           : ""
+       } RETURNING id`,
     )
-    .bind(routine, sessionId, nowStamp(now), sessionId)
+    .bind(routine, sessionId, nowStamp(now), sessionId, ...(capped ? [dayAgo] : []))
     .first<{ id: number }>();
   return row?.id ?? null;
 }

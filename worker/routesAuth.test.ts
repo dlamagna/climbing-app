@@ -71,6 +71,7 @@ const ROUTES: Route[] = [
   ["POST", "/benchmarks", { date: "2031-03-10", name: "Test", value: 1 }],
   ["DELETE", "/benchmarks/1"],
   ["GET", "/setup"],
+  ["GET", "/about"],
   ["GET", "/profile"],
   ["PUT", "/profile", { name: "Test climber" }],
   ["GET", "/export"],
