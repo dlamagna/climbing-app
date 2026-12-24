@@ -2,6 +2,7 @@
 // reaches it through a Cloudflare service binding (FEEDBACK) to the owner's Worker, which exposes only the
 // four operations below (worker/feedbackBridge.ts); nothing else of the owner's database is reachable.
 // Which instance an item comes from is part of the binding's configuration (props), never sent by the app.
+import type { ScopedDb } from "./scoped";
 import { BadRequest, NotFound } from "./errors";
 import { FEEDBACK_COLUMNS, type FeedbackRow, parseFeedback, parseFeedbackPriority } from "./coach";
 
@@ -42,7 +43,7 @@ const idOf = (id: unknown): number => {
 };
 
 // The owner's items, this instance's own, and other instances' approved ones; newest first.
-export async function bridgeList(db: D1Database, src: FeedbackSource): Promise<SharedFeedbackRow[]> {
+export async function bridgeList(db: ScopedDb, src: FeedbackSource): Promise<SharedFeedbackRow[]> {
   const { results } = await db
     .prepare(
       `SELECT ${FEEDBACK_COLUMNS} FROM app_feedback
@@ -69,7 +70,7 @@ export const ownerRows = (rows: FeedbackRow[]): SharedFeedbackRow[] =>
 
 // Stored as waiting for approval. The client key (an offline replay returns the first row) is namespaced by
 // instance so two instances can't collide.
-export async function bridgeAdd(db: D1Database, src: FeedbackSource, body: unknown, key: string | null): Promise<{ id: number }> {
+export async function bridgeAdd(db: ScopedDb, src: FeedbackSource, body: unknown, key: string | null): Promise<{ id: number }> {
   const text = parseFeedback(body);
   const priority = parseFeedbackPriority(body);
   if (key !== null && (typeof key !== "string" || key.length > MAX_KEY)) throw new BadRequest("Invalid idempotency key");
@@ -86,7 +87,7 @@ export async function bridgeAdd(db: D1Database, src: FeedbackSource, body: unkno
 }
 
 // An instance edits or deletes only its own items, and only while they wait for approval.
-export async function bridgeEdit(db: D1Database, src: FeedbackSource, id: unknown, body: unknown): Promise<void> {
+export async function bridgeEdit(db: ScopedDb, src: FeedbackSource, id: unknown, body: unknown): Promise<void> {
   const n = idOf(id);
   const text = parseFeedback(body);
   const hasPriority = typeof body === "object" && body !== null && "priority" in body;
@@ -100,7 +101,7 @@ export async function bridgeEdit(db: D1Database, src: FeedbackSource, id: unknow
   throw new NotFound(`Feedback ${n} not found`);
 }
 
-export async function bridgeRemove(db: D1Database, src: FeedbackSource, id: unknown): Promise<void> {
+export async function bridgeRemove(db: ScopedDb, src: FeedbackSource, id: unknown): Promise<void> {
   const n = idOf(id);
   const row = await db
     .prepare(`DELETE FROM app_feedback WHERE id = ? AND source_instance = ? AND status = '${WAITING_APPROVAL}' RETURNING id`)

@@ -6,6 +6,7 @@
 //
 // Validation and the "is a review needed" call are pure (coach.test.ts); the D1 queries are below them.
 
+import type { ScopedDb } from "./scoped";
 import { BadRequest, NotFound } from "./errors";
 import { CLIMB_DAYS_AHEAD, CLIMB_DAYS_TOPIC, NOT_THIS_WEEK, NO_CLIMBING, WEEK_TOPIC } from "./coachTopics";
 import { isIsoDate } from "./injury-dates";
@@ -197,11 +198,13 @@ export function parseClimbingDays(body: unknown, today: string): ClimbingDays {
 export const climbingDaysAnswer = (c: ClimbingDays) =>
   [c.days.length ? c.days.map(dayChip).join(", ") : NO_CLIMBING, c.note].filter(Boolean).join(" - ");
 
-export async function setClimbingDays(db: D1Database, body: unknown, today: string) {
+export async function setClimbingDays(db: ScopedDb, body: unknown, today: string) {
   const c = parseClimbingDays(body, today);
   const answer = climbingDaysAnswer(c);
   const now = nowStamp();
   const window = Array.from({ length: CLIMB_DAYS_AHEAD }, (_, i) => dayChip(addDays(today, i)));
+  // A conflict also rewrites the window (question, options, expires_on), so a row first saved under a shorter window
+  // doesn't keep cutting days off (#75).
   await db.batch([
     db
       .prepare(
@@ -209,7 +212,6 @@ export async function setClimbingDays(db: D1Database, body: unknown, today: stri
          VALUES (?, ?, ?, 1, 1, ?, ?, ?, ?)
          ON CONFLICT (user_id, topic) DO UPDATE SET answer = excluded.answer, answered_at = excluded.answered_at,
            skipped_at = NULL, closed_at = NULL,
-           -- the window too, so a row first saved under a shorter window doesn't keep cutting days off (#75)
            question = excluded.question, options = excluded.options, expires_on = excluded.expires_on`,
       )
       .bind(
@@ -234,7 +236,7 @@ export async function setClimbingDays(db: D1Database, body: unknown, today: stri
 
 // The climbing days picked most recently (weekly question or the button) that still cover today, for the
 // Coach tab.
-export async function currentClimbingDays(db: D1Database, today: string) {
+export async function currentClimbingDays(db: ScopedDb, today: string) {
   return db
     .prepare(
       `SELECT answer, answered_at, topic, expires_on FROM coach_questions
@@ -329,7 +331,7 @@ export function todayCheck(
   return null;
 }
 
-async function todayPlanAndSessions(db: D1Database, today: string) {
+async function todayPlanAndSessions(db: ScopedDb, today: string) {
   const [plan, sessions] = await Promise.all([
     db.prepare("SELECT id, type, source, status_override FROM plan WHERE date = ?").bind(today).all<TodayPlanEntry>(),
     db.prepare("SELECT type FROM sessions WHERE date = ?").bind(today).all<{ type: string }>(),
@@ -337,7 +339,7 @@ async function todayPlanAndSessions(db: D1Database, today: string) {
   return { entries: plan.results ?? [], sessionTypes: (sessions.results ?? []).map((s) => s.type) };
 }
 
-export async function ensureWeeklyQuestion(db: D1Database, today: string): Promise<void> {
+export async function ensureWeeklyQuestion(db: ScopedDb, today: string): Promise<void> {
   const q = weeklyQuestion(today);
   if (!q) return;
   await db
@@ -561,7 +563,7 @@ export const REVIEW_INSTRUCTIONS = reviewInstructions(true);
 
 // --- D1 ---------------------------------------------------------------------------------------------
 
-async function all<T>(db: D1Database, sql: string, ...params: unknown[]): Promise<T[]> {
+async function all<T>(db: ScopedDb, sql: string, ...params: unknown[]): Promise<T[]> {
   const { results } = await db.prepare(sql).bind(...params).all<T>();
   return results;
 }
@@ -569,13 +571,13 @@ async function all<T>(db: D1Database, sql: string, ...params: unknown[]): Promis
 const OPEN_SQL = "closed_at IS NULL AND answered_at IS NULL AND skipped_at IS NULL AND (expires_on IS NULL OR expires_on >= ?)";
 
 // Shown in the app, oldest first so a question doesn't jump around when a new one is asked.
-export async function openQuestions(db: D1Database, today: string): Promise<Question[]> {
+export async function openQuestions(db: ScopedDb, today: string): Promise<Question[]> {
   const rows = await all<QuestionRow>(db, `SELECT * FROM coach_questions WHERE ${OPEN_SQL} ORDER BY id`, today);
   return rows.map((r) => decodeQuestion(r, today));
 }
 
 // What the coach still has to deal with: open ones and answered ones not closed yet.
-export async function pendingQuestions(db: D1Database, today: string) {
+export async function pendingQuestions(db: ScopedDb, today: string) {
   const rows = await all<QuestionRow>(
     db,
     `SELECT * FROM coach_questions WHERE closed_at IS NULL AND (answered_at IS NOT NULL OR (${OPEN_SQL})) ORDER BY id`,
@@ -585,13 +587,13 @@ export async function pendingQuestions(db: D1Database, today: string) {
   return { open: qs.filter((q) => q.status === "open"), answered: qs.filter((q) => q.status === "answered") };
 }
 
-export async function getQuestion(db: D1Database, id: number, today: string): Promise<Question | null> {
+export async function getQuestion(db: ScopedDb, id: number, today: string): Promise<Question | null> {
   const row = await db.prepare("SELECT * FROM coach_questions WHERE id = ?").bind(id).first<QuestionRow>();
   return row ? decodeQuestion(row, today) : null;
 }
 
 // Asking the same open question twice returns the first one instead of adding a copy.
-export async function askQuestion(db: D1Database, q: NewQuestion, today: string): Promise<{ id: number; existing: boolean }> {
+export async function askQuestion(db: ScopedDb, q: NewQuestion, today: string): Promise<{ id: number; existing: boolean }> {
   const open = await openQuestions(db, today);
   const same = open.find((o) => o.question.toLowerCase() === q.question.toLowerCase());
   if (same) return { id: same.id, existing: true };
@@ -609,7 +611,7 @@ export async function askQuestion(db: D1Database, q: NewQuestion, today: string)
 }
 
 // The climber's answer (or skip) from the app. Answering again before Claude has used it replaces the answer.
-export async function answerQuestion(db: D1Database, id: number, body: unknown, today: string): Promise<Question> {
+export async function answerQuestion(db: ScopedDb, id: number, body: unknown, today: string): Promise<Question> {
   const q = await getQuestion(db, id, today);
   if (!q) throw new NotFound(`Question ${id} not found`);
   if (q.status === "closed") throw new BadRequest("This question was closed by the coach");
@@ -623,7 +625,7 @@ export async function answerQuestion(db: D1Database, id: number, body: unknown, 
   return (await getQuestion(db, id, today))!;
 }
 
-export async function closeQuestions(db: D1Database, ids: unknown): Promise<{ closed: number[]; not_found_or_already_closed: number[] }> {
+export async function closeQuestions(db: ScopedDb, ids: unknown): Promise<{ closed: number[]; not_found_or_already_closed: number[] }> {
   if (!Array.isArray(ids) || !ids.length || !ids.every((i) => Number.isInteger(i))) throw new BadRequest("ids must be a list of question ids");
   const now = nowStamp();
   const results = await db.batch(
@@ -653,11 +655,11 @@ const decodeRun = (row: (Omit<CoachRunRow, "changes"> & { changes: string | null
   return { ...row, changes };
 };
 
-export const lastRun = async (db: D1Database) =>
+export const lastRun = async (db: ScopedDb) =>
   decodeRun(await db.prepare("SELECT * FROM coach_runs ORDER BY id DESC LIMIT 1").first());
 
 // The last run that changed something, for the Coach tab (a "nothing new" run would hide it otherwise).
-export const lastUpdate = async (db: D1Database) =>
+export const lastUpdate = async (db: ScopedDb) =>
   decodeRun(await db.prepare("SELECT * FROM coach_runs WHERE outcome = 'updated' ORDER BY id DESC LIMIT 1").first());
 
 // Without automatic starts the review runs on a schedule, about once a day (a routine outside the app, so its
@@ -673,19 +675,19 @@ export function nextRunExpected(last: Pick<CoachRunRow, "created_at"> | null): s
 }
 
 // Past runs, newest first, for the Coach tab's coach activity (#64, #80).
-export async function listRuns(db: D1Database, limit = 30): Promise<CoachRunRow[]> {
+export async function listRuns(db: ScopedDb, limit = 30): Promise<CoachRunRow[]> {
   const n = Math.min(Math.max(1, Math.trunc(limit) || 30), MAX_RUN_HISTORY);
   const { results } = await db.prepare("SELECT * FROM coach_runs ORDER BY id DESC LIMIT ?").bind(n).all();
   return (results as Parameters<typeof decodeRun>[0][]).map((r) => decodeRun(r)!);
 }
 
-export async function coachActivity(db: D1Database, limit?: number) {
+export async function coachActivity(db: ScopedDb, limit?: number) {
   const runs = await listRuns(db, limit);
   const last = runs[0] ?? null;
   return { last_run: last, next_run_expected: nextRunExpected(last), interval_hours: RUN_INTERVAL_HOURS, runs };
 }
 
-export async function recordRun(db: D1Database, run: CoachRun): Promise<number> {
+export async function recordRun(db: ScopedDb, run: CoachRun): Promise<number> {
   const row = await db
     .prepare("INSERT INTO coach_runs (outcome, summary, changes, seen_through) VALUES (?, ?, ?, ?) RETURNING id")
     .bind(run.outcome, run.summary, run.changes.length ? JSON.stringify(run.changes) : null, run.seen_through)
@@ -700,7 +702,7 @@ export const FIRST_RUN_LOOKBACK_DAYS = 14;
 // as the last run's read is reviewed again rather than missed). Profile keys are compared with the time the
 // run was recorded instead, so the run's own update_profile calls don't trigger the next review.
 export async function changesSince(
-  db: D1Database,
+  db: ScopedDb,
   last: Pick<CoachRunRow, "seen_through" | "created_at"> | null,
   today: string,
 ): Promise<ReviewChanges> {
@@ -750,20 +752,20 @@ export const FEEDBACK_COLUMNS =
   "id, text, status, priority, issue_number, issue_url, reply, handled_at, created_at, source_instance, source_name";
 
 // The owner's feedback list: items waiting for approval first (#147), then newest first.
-export const listFeedback = (db: D1Database) =>
+export const listFeedback = (db: ScopedDb) =>
   all<FeedbackRow>(
     db,
     `SELECT ${FEEDBACK_COLUMNS} FROM app_feedback ORDER BY (status = 'waiting_approval') DESC, id DESC LIMIT 50`,
   );
 
-export const countWaitingFeedback = async (db: D1Database): Promise<number> =>
+export const countWaitingFeedback = async (db: ScopedDb): Promise<number> =>
   (await db.prepare("SELECT COUNT(*) AS n FROM app_feedback WHERE status = 'waiting_approval'").first<{ n: number }>())?.n ?? 0;
 
 // The owner's decision on another instance's item (#147). The sender can edit an item while it waits, so approve
 // carries the text the owner read and only matches that text. approve / reject work only from waiting_approval;
 // "priority" changes an approved item the review hasn't handled yet. The owner's own items have no source and
 // never need this.
-export async function reviewFeedback(db: D1Database, id: unknown, body: unknown) {
+export async function reviewFeedback(db: ScopedDb, id: unknown, body: unknown) {
   if (!Number.isInteger(id)) throw new BadRequest("id is required (integer)");
   const b = (body ?? {}) as Record<string, unknown>;
   const decision = b.decision;
@@ -801,11 +803,11 @@ export async function reviewFeedback(db: D1Database, id: unknown, body: unknown)
 }
 
 // The climber's notes to the coach, newest first, for the app.
-export const listClimberNotes = (db: D1Database, limit = 20) =>
+export const listClimberNotes = (db: ScopedDb, limit = 20) =>
   all<ClimberNote>(db, "SELECT id, text, created_at FROM climber_notes ORDER BY id DESC LIMIT ?", limit);
 
 // clientId makes a replayed offline send return the first row instead of adding a copy.
-export async function addClimberNote(db: D1Database, body: unknown, clientId: string | null): Promise<number> {
+export async function addClimberNote(db: ScopedDb, body: unknown, clientId: string | null): Promise<number> {
   const t = parseClimberNote(body);
   const row = await db
     .prepare("INSERT INTO climber_notes (text, client_id) VALUES (?, ?) ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id")
@@ -816,7 +818,7 @@ export async function addClimberNote(db: D1Database, body: unknown, clientId: st
 }
 
 // clientId makes a replayed offline submit return the first row instead of adding a copy.
-export async function addFeedback(db: D1Database, body: unknown, clientId: string | null): Promise<number> {
+export async function addFeedback(db: ScopedDb, body: unknown, clientId: string | null): Promise<number> {
   const t = parseFeedback(body);
   const priority = parseFeedbackPriority(body);
   const row = await db
@@ -829,7 +831,7 @@ export async function addFeedback(db: D1Database, body: unknown, clientId: strin
 
 // Edit the text (and, when the body has a `priority` key, the priority; null clears it) of feedback the coach hasn't
 // triaged yet; once it is filed or declined the text is the record.
-export async function editFeedback(db: D1Database, id: unknown, body: unknown) {
+export async function editFeedback(db: ScopedDb, id: unknown, body: unknown) {
   if (!Number.isInteger(id)) throw new BadRequest("id is required (integer)");
   const text = parseFeedback(body);
   const hasPriority = typeof body === "object" && body !== null && "priority" in body;
@@ -844,13 +846,13 @@ export async function editFeedback(db: D1Database, id: unknown, body: unknown) {
   throw new NotFound(`Feedback ${id} not found`);
 }
 
-export async function deleteFeedback(db: D1Database, id: unknown) {
+export async function deleteFeedback(db: ScopedDb, id: unknown) {
   if (!Number.isInteger(id)) throw new BadRequest("id is required (integer)");
   const row = await db.prepare("DELETE FROM app_feedback WHERE id = ? AND (source_instance IS NULL OR status = 'rejected') RETURNING id").bind(id).first();
   if (!row) throw new NotFound(`Feedback ${id} not found`);
 }
 
-export async function resolveFeedback(db: D1Database, id: unknown, r: FeedbackResolution) {
+export async function resolveFeedback(db: ScopedDb, id: unknown, r: FeedbackResolution) {
   if (!Number.isInteger(id)) throw new BadRequest("id is required (integer)");
   const row = await db
     .prepare(
@@ -863,7 +865,7 @@ export async function resolveFeedback(db: D1Database, id: unknown, r: FeedbackRe
 }
 
 // Days from tomorrow to a week ahead that have at least one plan entry (rest days count: they are planned).
-export async function plannedDaysAhead(db: D1Database, today: string): Promise<number> {
+export async function plannedDaysAhead(db: ScopedDb, today: string): Promise<number> {
   const row = await db
     .prepare("SELECT COUNT(DISTINCT date) AS n FROM plan WHERE date BETWEEN ? AND ?")
     .bind(addDays(today, 1), addDays(today, 7))
@@ -872,7 +874,7 @@ export async function plannedDaysAhead(db: D1Database, today: string): Promise<n
 }
 
 // start_daily_review: the cheap first call of every run.
-export async function startReview(db: D1Database, today: string, { triage = true } = {}) {
+export async function startReview(db: ScopedDb, today: string, { triage = true } = {}) {
   const checked_at = nowStamp();
   await ensureWeeklyQuestion(db, today);
   const last = await lastRun(db);

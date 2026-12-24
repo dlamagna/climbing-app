@@ -61,7 +61,7 @@ const UNSCOPED_NAME = /(?<!\w)(?:users|d1_\w+|sqlite_\w*|pragma_\w+|_cf_\w+)(?![
 const TABLE_FUNCTIONS = new Set(["json_each", "json_tree"]);
 /** Upsert targets without user_id that are still safe: the key is a global surrogate parent id, and the DO UPDATE is
  * guarded with user_id anyway (see below), so a collision with another user's row changes nothing. */
-const PARENT_KEY_TARGETS = new Set(["benchmarks:session_id,name"]);
+const PARENT_KEY_TARGETS = new Set(["benchmarks:session_id,name", "injury_updates:injury_id,date"]);
 
 // Blank out string literals (same length) so keyword searches cannot be fooled by text. Comments and quoted
 // identifiers are refused: a comment could swallow the filter appended to the end of a statement, and a quoted name
@@ -382,6 +382,9 @@ export class ScopedStatement {
   }
 }
 
+// One object per (database, user), for per-isolate caches that must not be shared between users.
+const cacheKeys = new WeakMap<D1Database, Map<number, object>>();
+
 export class ScopedDb {
   readonly #db: D1Database; // #private makes the type nominal: a D1Database is not a ScopedDb (compile error)
   readonly userId: number;
@@ -389,6 +392,13 @@ export class ScopedDb {
     if (!Number.isInteger(userId) || userId < 1) throw new Error("scoped: user id must be a positive integer");
     this.#db = db;
     this.userId = userId;
+  }
+  get cacheKey(): object {
+    let users = cacheKeys.get(this.#db);
+    if (!users) cacheKeys.set(this.#db, (users = new Map()));
+    let key = users.get(this.userId);
+    if (!key) users.set(this.userId, (key = {}));
+    return key;
   }
   prepare(sql: string): ScopedStatement {
     return new ScopedStatement(this.#db.prepare(scopeSql(sql, this.userId)), this.userId);

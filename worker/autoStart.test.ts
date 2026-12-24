@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { REVIEW_START_TEXT, TIMER_SETTLE_MIN, autoStartStatus, startAfterWrite, startFromApp } from "./autoStart";
-import type { Env } from "./db";
+import { OWNER_ID, type UserEnv, userEnv } from "./requestDb";
 import { workerIssueNumbers } from "./github";
 import { resetCooldowns } from "./routines";
 
@@ -44,7 +44,7 @@ const item = (i: Item) => ({
 });
 
 let sqlite: DatabaseSync;
-let env: Env;
+let env: UserEnv;
 let fired: { url: string; text: string }[];
 let status: number;
 let openItems: ReturnType<typeof item>[];
@@ -53,7 +53,7 @@ let githubDown: boolean;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   for (const f of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) sqlite.exec(readFileSync(join(MIGRATIONS, f), "utf8"));
-  env = {
+  env = userEnv({
     DB: d1(sqlite),
     COACH_REVIEW_FIRE_URL: REVIEW_URL,
     COACH_REVIEW_FIRE_TOKEN: "sk-ant-oat01-test-review",
@@ -62,7 +62,7 @@ beforeEach(() => {
     GITHUB_TOKEN: "github-test-token",
     GITHUB_REPO: "someowner/somerepo",
     GITHUB_ROADMAP_ISSUE: "1",
-  } as unknown as Env;
+  } as unknown as UserEnv, OWNER_ID);
   sqlite.exec("INSERT INTO connector_use (id) VALUES (1)"); // a copy that uses Claude: the coach is on
   fired = [];
   status = 200;
@@ -154,7 +154,7 @@ describe("review", () => {
   });
 
   it("does nothing when the review's trigger isn't set up", async () => {
-    env = { ...env, COACH_REVIEW_FIRE_TOKEN: undefined } as unknown as Env;
+    env = { ...env, COACH_REVIEW_FIRE_TOKEN: undefined } as unknown as UserEnv;
     logSession("17:00");
     expect(await write("17:00")).toEqual([]);
     expect(fired).toEqual([]);
@@ -205,7 +205,7 @@ describe("worker", () => {
   });
 
   it("starts without the check when no GitHub token is set", async () => {
-    env = { ...env, GITHUB_TOKEN: undefined } as unknown as Env;
+    env = { ...env, GITHUB_TOKEN: undefined } as unknown as UserEnv;
     openItems = [];
     logSession("17:00");
     await write("17:00");
@@ -231,7 +231,7 @@ describe("worker", () => {
   });
 
   it("isn't started when its trigger isn't set up", async () => {
-    env = { ...env, ISSUE_WORKER_FIRE_URL: undefined } as unknown as Env;
+    env = { ...env, ISSUE_WORKER_FIRE_URL: undefined } as unknown as UserEnv;
     logSession("17:00");
     await write("17:00");
     recordReview("17:04");
@@ -259,7 +259,7 @@ describe("workerIssueNumbers", () => {
 
 describe("autoStartStatus", () => {
   it("is off without the review's trigger", async () => {
-    env = { ...env, COACH_REVIEW_FIRE_URL: undefined } as unknown as Env;
+    env = { ...env, COACH_REVIEW_FIRE_URL: undefined } as unknown as UserEnv;
     expect(await autoStartStatus(env)).toEqual({ enabled: false, worker: false, last: null, missed: null, running: [] });
   });
 

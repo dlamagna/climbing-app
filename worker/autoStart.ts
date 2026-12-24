@@ -12,9 +12,10 @@
 // Each start is claimed with one INSERT ... WHERE NOT EXISTS, so concurrent writes can't start it twice, and
 // is kept in routine_starts. A failed start isn't retried automatically: Run now on the Coach tab does that.
 
+import type { ScopedDb } from "./scoped";
 import { nowStamp } from "./coach";
 import { COACH_OFF_MESSAGE, coachEnabled, loggedWhileOff } from "./coachSwitch";
-import type { Env } from "./db";
+import type { UserEnv } from "./db";
 import { BadRequest } from "./errors";
 import { githubEnabled, workerIssues } from "./github";
 import { type RoutineName, fireRoutine, routinesAvailable } from "./routines";
@@ -49,7 +50,7 @@ export const workerStartText = (issues: number[] | null) =>
 const minutesSince = (stamp: string, now: Date) => (now.getTime() - Date.parse(stamp)) / 60_000;
 
 // Claims a start: inserts a 'starting' row unless `taken` finds one already. Returns its id, or null.
-async function claim(db: D1Database, routine: RoutineName, sessionId: number, taken: string, now: Date) {
+async function claim(db: ScopedDb, routine: RoutineName, sessionId: number, taken: string, now: Date) {
   const row = await db
     .prepare(
       `INSERT INTO routine_starts (routine, started_by, session_id, status, created_at)
@@ -60,21 +61,21 @@ async function claim(db: D1Database, routine: RoutineName, sessionId: number, ta
   return row?.id ?? null;
 }
 
-const finish = (db: D1Database, id: number, status: StartStatus, error: string | null, url: string | null = null) =>
+const finish = (db: ScopedDb, id: number, status: StartStatus, error: string | null, url: string | null = null) =>
   db.prepare("UPDATE routine_starts SET status = ?, error = ?, session_url = ? WHERE id = ?").bind(status, error, url, id).run();
 
-async function fire(env: Env, id: number, routine: RoutineName, text: string, now: Date) {
+async function fire(env: UserEnv, id: number, routine: RoutineName, text: string, now: Date) {
   try {
     const { session_url } = await fireRoutine(env, routine, now.getTime(), text);
-    await finish(env.DB, id, "started", null, session_url);
+    await finish(env.db, id, "started", null, session_url);
   } catch (e) {
-    await finish(env.DB, id, "failed", (e as Error).message);
+    await finish(env.db, id, "failed", (e as Error).message);
   }
 }
 
 // The newest session, if it should start a review now. `doneTimerKey`: the hang log client_id whose
 // Save and close this write is.
-async function sessionToReview(db: D1Database, now: Date, doneTimerKey?: string) {
+async function sessionToReview(db: ScopedDb, now: Date, doneTimerKey?: string) {
   const s = await db
     .prepare("SELECT id, created_at, client_id FROM sessions ORDER BY id DESC LIMIT 1")
     .first<{ id: number; created_at: string; client_id: string | null }>();
@@ -85,12 +86,12 @@ async function sessionToReview(db: D1Database, now: Date, doneTimerKey?: string)
   return s.id;
 }
 
-async function startReview(env: Env, now: Date, doneTimerKey?: string): Promise<boolean> {
-  const sessionId = await sessionToReview(env.DB, now, doneTimerKey);
+async function startReview(env: UserEnv, now: Date, doneTimerKey?: string): Promise<boolean> {
+  const sessionId = await sessionToReview(env.db, now, doneTimerKey);
   if (sessionId === null) return false;
   // Taken: a review already followed up this session or a newer one.
   const id = await claim(
-    env.DB,
+    env.db,
     "review",
     sessionId,
     "SELECT 1 FROM routine_starts WHERE started_by = 'session' AND routine = 'review' AND session_id >= ?",
@@ -101,21 +102,21 @@ async function startReview(env: Env, now: Date, doneTimerKey?: string): Promise<
   return true;
 }
 
-async function startWorker(env: Env, now: Date): Promise<boolean> {
-  const review = await env.DB
+async function startWorker(env: UserEnv, now: Date): Promise<boolean> {
+  const review = await env.db
     .prepare(
       `SELECT session_id, created_at FROM routine_starts
        WHERE started_by = 'session' AND routine = 'review' AND status = 'started' ORDER BY id DESC LIMIT 1`,
     )
     .first<{ session_id: number; created_at: string }>();
   if (!review || !(minutesSince(review.created_at, now) <= SESSION_WINDOW_HOURS * 60)) return false;
-  const recorded = await env.DB
+  const recorded = await env.db
     .prepare("SELECT 1 AS done FROM coach_runs WHERE created_at >= ? LIMIT 1")
     .bind(review.created_at)
     .first<{ done: number }>();
   if (!recorded) return false; // the review is still running
   const id = await claim(
-    env.DB,
+    env.db,
     "worker",
     review.session_id,
     "SELECT 1 FROM routine_starts WHERE started_by = 'session' AND routine = 'worker' AND session_id = ?",
@@ -133,7 +134,7 @@ async function startWorker(env: Env, now: Date): Promise<boolean> {
       issues = null;
     }
     if (issues?.length === 0) {
-      await finish(env.DB, id, "skipped", "No open P0 or P1 issues to work on.");
+      await finish(env.db, id, "skipped", "No open P0 or P1 issues to work on.");
       return true;
     }
   }
@@ -142,9 +143,9 @@ async function startWorker(env: Env, now: Date): Promise<boolean> {
 }
 
 // Called after every successful write. Returns which routines it tried to start (for tests).
-export async function startAfterWrite(env: Env, now = new Date(), doneTimerKey?: string): Promise<RoutineName[]> {
+export async function startAfterWrite(env: UserEnv, now = new Date(), doneTimerKey?: string): Promise<RoutineName[]> {
   const available = await routinesAvailable(env);
-  if (!available.review || !(await coachEnabled(env.DB))) return [];
+  if (!available.review || !(await coachEnabled(env.db))) return [];
   const tried: RoutineName[] = [];
   if (await startReview(env, now, doneTimerKey)) tried.push("review");
   if (available.worker && (await startWorker(env, now))) tried.push("worker");
@@ -152,15 +153,15 @@ export async function startAfterWrite(env: Env, now = new Date(), doneTimerKey?:
 }
 
 // "Run now" on the Coach tab. Errors go back to the app as before; a successful start is logged.
-export async function startFromApp(env: Env, routine: RoutineName, now = new Date()): Promise<{ session_url: string | null }> {
-  if (!(await coachEnabled(env.DB))) throw new BadRequest(COACH_OFF_MESSAGE);
+export async function startFromApp(env: UserEnv, routine: RoutineName, now = new Date()): Promise<{ session_url: string | null }> {
+  if (!(await coachEnabled(env.db))) throw new BadRequest(COACH_OFF_MESSAGE);
   const result = await fireRoutine(
     env,
     routine,
     now.getTime(),
     routine === "worker" ? "Started from the app (Coach → Coach activity). Work on every eligible issue in this run, with no per-run limit." : undefined,
   );
-  await env.DB
+  await env.db
     .prepare(
       `INSERT INTO routine_starts (routine, started_by, status, session_url, created_at) VALUES (?, 'app', 'started', ?, ?)`,
     )
@@ -183,7 +184,7 @@ export const RUNNING_WINDOW_MIN = 45;
 
 // Routines started (automatically or by hand) within the window. A review stops counting once it has
 // recorded a run since its start.
-async function runningRoutines(db: D1Database, now: Date): Promise<AutoStartStatus["running"]> {
+async function runningRoutines(db: ScopedDb, now: Date): Promise<AutoStartStatus["running"]> {
   const { results } = await db
     .prepare("SELECT routine, session_url, created_at FROM routine_starts WHERE status = 'started' ORDER BY id DESC LIMIT 10")
     .all<{ routine: RoutineName; session_url: string | null; created_at: string }>();
@@ -204,7 +205,7 @@ async function runningRoutines(db: D1Database, now: Date): Promise<AutoStartStat
 
 // The newest automatic review start, if it failed or never recorded a run, so the app can offer to run it
 // again. Recent starts only, and any run recorded since the start clears it.
-async function missedReview(db: D1Database, now: Date): Promise<AutoStartStatus["missed"]> {
+async function missedReview(db: ScopedDb, now: Date): Promise<AutoStartStatus["missed"]> {
   const r = await db
     .prepare("SELECT id, status, created_at FROM routine_starts WHERE started_by = 'session' AND routine = 'review' ORDER BY id DESC LIMIT 1")
     .first<{ id: number; status: StartStatus; created_at: string }>();
@@ -216,14 +217,14 @@ async function missedReview(db: D1Database, now: Date): Promise<AutoStartStatus[
 }
 
 // For the Coach tab's coach activity.
-export async function autoStartStatus(env: Env, now = new Date()): Promise<AutoStartStatus> {
+export async function autoStartStatus(env: UserEnv, now = new Date()): Promise<AutoStartStatus> {
   const available = await routinesAvailable(env);
   const status: AutoStartStatus = { enabled: available.review, worker: available.review && available.worker, last: null, missed: null, running: [] };
-  if (!status.enabled || !(await coachEnabled(env.DB))) return { ...status, enabled: false, worker: false };
-  status.last = await env.DB
+  if (!status.enabled || !(await coachEnabled(env.db))) return { ...status, enabled: false, worker: false };
+  status.last = await env.db
     .prepare("SELECT * FROM routine_starts WHERE started_by = 'session' ORDER BY id DESC LIMIT 1")
     .first<RoutineStart>();
-  status.missed = await missedReview(env.DB, now);
-  status.running = await runningRoutines(env.DB, now);
+  status.missed = await missedReview(env.db, now);
+  status.running = await runningRoutines(env.db, now);
   return status;
 }

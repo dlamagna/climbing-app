@@ -2,6 +2,7 @@
 // delete_session tools (issue #17). SESSION_FIELDS is the whitelist of editable columns: a new column
 // is added here with its check, schema and, if stored differently, toDb.
 
+import type { ScopedDb } from "./scoped";
 import { BadRequest, NotFound } from "./errors";
 import { isIsoDate } from "./injury-dates";
 import { type FieldSpec, isInt, isString, oneOf, pickPatch, updateByIdSql } from "./partial";
@@ -106,7 +107,7 @@ export function applyTypeRules(patch: Record<string, unknown>, current: StoredSe
 }
 
 // sessionPatch plus applyTypeRules against the stored session.
-export async function checkedSessionPatch(db: D1Database, id: number, args: Record<string, unknown>) {
+export async function checkedSessionPatch(db: ScopedDb, id: number, args: Record<string, unknown>) {
   const patch = sessionPatch(args);
   const current = await db.prepare("SELECT type, tags, outdoor FROM sessions WHERE id = ?").bind(id).first<StoredSession>();
   return applyTypeRules(patch, current);
@@ -114,7 +115,8 @@ export async function checkedSessionPatch(db: D1Database, id: number, args: Reco
 
 // Changes only the given columns and marks the session edited. Returns the updated row, or null if no such id.
 // A new date also moves the benchmark results entered with the session (they carry its date, issue #22).
-export async function updateSessionFields(db: D1Database, id: number, values: Record<string, unknown>) {
+export async function updateSessionFields(db: ScopedDb, id: number, values: Record<string, unknown>) {
+  await requirePlanEntry(db, values.plan_id);
   const { sql, params } = updateByIdSql("sessions", id, SESSION_COLUMNS, values, "updated_at");
   if (values.date === undefined) return db.prepare(sql).bind(...params).first();
   const [updated] = await db.batch([
@@ -124,12 +126,18 @@ export async function updateSessionFields(db: D1Database, id: number, values: Re
   return (updated.results[0] as Record<string, unknown> | undefined) ?? null;
 }
 
+// A plan link must point at the user's own plan: the foreign key alone would accept another user's entry.
+export async function requirePlanEntry(db: ScopedDb, id: unknown) {
+  if (id === undefined || id === null) return;
+  if (!(await db.prepare("SELECT 1 FROM plan WHERE id = ?").bind(id).first())) throw new BadRequest(`Plan entry ${id} not found`);
+}
+
 // Returns the deleted row. Injuries and benchmark results linked to it stay, with session_id set to NULL
 // (foreign keys).
-export async function deleteSession(db: D1Database, id: number) {
+export async function deleteSession(db: ScopedDb, id: number) {
   return db.prepare("DELETE FROM sessions WHERE id = ? RETURNING *").bind(id).first();
 }
 
-export async function requireSession(db: D1Database, id: number) {
+export async function requireSession(db: ScopedDb, id: number) {
   if (!(await db.prepare("SELECT 1 FROM sessions WHERE id = ?").bind(id).first())) throw new NotFound(`Session ${id} not found`);
 }

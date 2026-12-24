@@ -19,13 +19,15 @@ export const allColumns = (columns: readonly string[], values: Record<string, un
   Object.fromEntries(columns.map((c) => [c, values[c] ?? null]));
 
 // INSERT ... ON CONFLICT (key) DO UPDATE SET <only the provided columns>. touch names a timestamp column
-// set to now on update.
+// set to now on update. conflict is the unique key when it has more columns than the ones inserted here: user_id is
+// added to every insert by the scoped handle, never by the caller.
 export function upsertSql(
   table: string,
   key: Record<string, unknown>,
   columns: readonly string[],
   values: Record<string, unknown>,
   touch?: string,
+  conflict: readonly string[] = Object.keys(key),
 ): Sql {
   const keyCols = Object.keys(key);
   const cols = provided(columns, values);
@@ -35,7 +37,7 @@ export function upsertSql(
   return {
     sql:
       `INSERT INTO ${table} (${insert.join(", ")}) VALUES (${insert.map(() => "?").join(", ")}) ` +
-      `ON CONFLICT (${keyCols.join(", ")}) DO UPDATE SET ${set.join(", ")}`,
+      `ON CONFLICT (${conflict.join(", ")}) DO UPDATE SET ${set.join(", ")}`,
     params: [...keyCols.map((k) => key[k]), ...cols.map((c) => values[c])],
   };
 }

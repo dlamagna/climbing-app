@@ -2,6 +2,7 @@
 // load (#26). Both rows are written in one batch and keyed off the same client_id, so an outbox replay
 // can't duplicate either of them.
 
+import type { ScopedDb } from "./scoped";
 import { idForClientId } from "./db";
 import { BadRequest, NotFound } from "./errors";
 import { NOT_HANGBOARD_MESSAGE, NO_TIMER_RUN_MESSAGE, type WarmupHang, pickWarmupHang } from "./warmup";
@@ -35,7 +36,7 @@ export interface TimerSession {
 }
 
 // The effort of the most recent timer session for this preset (as last set on the finished screen or in History).
-async function lastRpeFor(db: D1Database, preset: string): Promise<number | null> {
+async function lastRpeFor(db: ScopedDb, preset: string): Promise<number | null> {
   const row = await db
     .prepare(
       `SELECT s.rpe FROM hang_logs h JOIN sessions s ON s.client_id = h.client_id || ?
@@ -47,7 +48,7 @@ async function lastRpeFor(db: D1Database, preset: string): Promise<number | null
 }
 
 export async function insertTimerLog(
-  db: D1Database,
+  db: ScopedDb,
   h: HangLogInput,
   clientId: string | null,
 ): Promise<{ id: number; session: TimerSession | null }> {
@@ -86,13 +87,13 @@ export async function insertTimerLog(
   return { id, session: session ? { id: session.id, rpe: session.rpe, duration_min: session.duration_min } : null };
 }
 
-const timerSessionByKey = (db: D1Database, sessionKey: string) =>
+const timerSessionByKey = (db: ScopedDb, sessionKey: string) =>
   db.prepare("SELECT id, rpe, duration_min FROM sessions WHERE client_id = ?").bind(sessionKey).first<TimerSession>();
 
 // Effort picked on the finished screen. Addressed by the hang log's client_id so it also works when the
 // run is still in the offline outbox (the outbox replays in order, so the insert lands first). Not marked
 // as edited: this is still part of logging the run.
-export async function setTimerSessionRpe(db: D1Database, hangClientId: string, rpe: number): Promise<boolean> {
+export async function setTimerSessionRpe(db: ScopedDb, hangClientId: string, rpe: number): Promise<boolean> {
   const { meta } = await db
     .prepare("UPDATE sessions SET rpe = ? WHERE client_id = ?")
     .bind(rpe, timerSessionClientId(hangClientId))
@@ -102,7 +103,7 @@ export async function setTimerSessionRpe(db: D1Database, hangClientId: string, r
 
 // "Don't count it" on older app versions' finished screen: the run was a warm-up. The hang log stays,
 // marked as one.
-export async function deleteTimerSession(db: D1Database, hangClientId: string) {
+export async function deleteTimerSession(db: ScopedDb, hangClientId: string) {
   await setTimerWarmup(db, hangClientId, true);
 }
 
@@ -111,7 +112,7 @@ export async function deleteTimerSession(db: D1Database, hangClientId: string) {
 // is marked. Training: the mark goes and the session is created if missing (duration from the app, effort from
 // the preset's last or default). Idempotent either way. Returns the session (training) or null.
 export async function setTimerWarmup(
-  db: D1Database,
+  db: ScopedDb,
   hangClientId: string,
   warmup: boolean,
   durationMin?: number,
@@ -146,7 +147,7 @@ export async function setTimerWarmup(
 
 // "Mark as warm-up" on a hangboard session in History (#50): the session goes and that day's timer run (see
 // pickWarmupHang) is kept as a warm-up. Returns the hang log's id.
-export async function markSessionWarmup(db: D1Database, sessionId: number): Promise<{ hang_log_id: number }> {
+export async function markSessionWarmup(db: ScopedDb, sessionId: number): Promise<{ hang_log_id: number }> {
   const session = await db
     .prepare("SELECT id, date, type, client_id FROM sessions WHERE id = ?")
     .bind(sessionId)

@@ -2,6 +2,7 @@
 // (worker/mcp-writes.ts, issue #17), so both validate and store the same way. The injuries table is the
 // only place injury state lives (issue #20); see worker/profile-injury.ts for the profile side.
 
+import type { ScopedDb } from "./scoped";
 import { idForClientId } from "./db";
 import { BadRequest, NotFound } from "./errors";
 import { injuryDatesError, isIsoDate } from "./injury-dates";
@@ -87,7 +88,7 @@ export function checkUpdateDate(date: unknown, today?: string): string {
 
 // clientId makes the insert idempotent, as for sessions; a replay returns no row.
 export function insertInjury(
-  db: D1Database,
+  db: ScopedDb,
   i: NewInjury,
   startedOn: string,
   sessionId: number | null = null,
@@ -117,7 +118,7 @@ export function injuryUpdateSql(date: string, u: InjuryUpdate, merge = false) {
 }
 
 // The update, and for trend "gone" resolving the injury on that date.
-export function injuryUpdateStmts(db: D1Database, date: string, u: InjuryUpdate, merge = false) {
+export function injuryUpdateStmts(db: ScopedDb, date: string, u: InjuryUpdate, merge = false) {
   const { sql, params } = injuryUpdateSql(date, u, merge);
   const stmts = [db.prepare(sql).bind(...params)];
   if (u.trend === "gone") {
@@ -128,14 +129,20 @@ export function injuryUpdateStmts(db: D1Database, date: string, u: InjuryUpdate,
   return stmts;
 }
 
-async function injuryStart(db: D1Database, id: number): Promise<string> {
+// Every id must be one of the user's injuries: an update row carries the writer's user_id, so without this it could
+// be attached to another user's injury.
+export async function requireInjuries(db: ScopedDb, ids: number[]) {
+  for (const id of new Set(ids)) await injuryStart(db, id);
+}
+
+async function injuryStart(db: ScopedDb, id: number): Promise<string> {
   const row = await db.prepare("SELECT started_on FROM injuries WHERE id = ?").bind(id).first<{ started_on: string }>();
   if (!row) throw new NotFound(`Injury ${id} not found`);
   return row.started_on;
 }
 
 // session_id, if given, must be an existing session.
-export async function reportInjury(db: D1Database, r: InjuryReport, clientId: string | null = null): Promise<{ id: number }> {
+export async function reportInjury(db: ScopedDb, r: InjuryReport, clientId: string | null = null): Promise<{ id: number }> {
   if (r.session_id !== null) await requireSession(db, r.session_id);
   const row = await insertInjury(db, r, r.started_on, r.session_id, clientId).first<{ id: number }>();
   if (!row) return { id: await idForClientId(db, "injuries", clientId!) }; // replayed
@@ -143,13 +150,13 @@ export async function reportInjury(db: D1Database, r: InjuryReport, clientId: st
   return { id: row.id };
 }
 
-export async function addInjuryUpdate(db: D1Database, date: string, u: InjuryUpdate, merge = false) {
+export async function addInjuryUpdate(db: ScopedDb, date: string, u: InjuryUpdate, merge = false) {
   await injuryStart(db, u.injury_id);
   await db.batch(injuryUpdateStmts(db, date, u, merge));
 }
 
 // date may be in the past (healed a while ago), but not before the injury started.
-export async function resolveInjury(db: D1Database, id: number, date: string, today?: string) {
+export async function resolveInjury(db: ScopedDb, id: number, date: string, today?: string) {
   const dateError = injuryDatesError(await injuryStart(db, id), date, today);
   if (dateError) throw new BadRequest(dateError);
   await db.prepare("UPDATE injuries SET resolved_on = ? WHERE id = ?").bind(date, id).run();
@@ -157,7 +164,7 @@ export async function resolveInjury(db: D1Database, id: number, date: string, to
 
 // Makes a healed injury active again. With undoDate (the undo toast after tapping "gone"), that day's
 // "gone" update is dropped too, since it was a mis-tap rather than a real recovery.
-export async function reopenInjury(db: D1Database, id: number, undoDate?: unknown) {
+export async function reopenInjury(db: ScopedDb, id: number, undoDate?: unknown) {
   await injuryStart(db, id);
   await db.batch([
     db.prepare("UPDATE injuries SET resolved_on = NULL WHERE id = ?").bind(id),
@@ -183,7 +190,7 @@ export function parseInjuryEdit(i: any, today?: string): InjuryEdit {
   return { body_part, side: side ?? null, description: description ?? null, started_on: i.started_on, resolved_on: i.resolved_on || null };
 }
 
-export async function editInjury(db: D1Database, id: number, e: InjuryEdit) {
+export async function editInjury(db: ScopedDb, id: number, e: InjuryEdit) {
   await injuryStart(db, id);
   await db
     .prepare("UPDATE injuries SET body_part = ?, side = ?, description = ?, started_on = ?, resolved_on = ? WHERE id = ?")
@@ -192,13 +199,13 @@ export async function editInjury(db: D1Database, id: number, e: InjuryEdit) {
 }
 
 // Removes a wrongly entered daily update. A deleted "gone" update doesn't reopen the injury; use the edit for that.
-export async function deleteInjuryUpdate(db: D1Database, id: number, date: string) {
+export async function deleteInjuryUpdate(db: ScopedDb, id: number, date: string) {
   await injuryStart(db, id);
   await db.prepare("DELETE FROM injury_updates WHERE injury_id = ? AND date = ?").bind(id, date).run();
 }
 
 // Removes an injury filed by mistake together with its daily updates.
-export async function deleteInjury(db: D1Database, id: number) {
+export async function deleteInjury(db: ScopedDb, id: number) {
   await injuryStart(db, id);
   await db.batch([
     db.prepare("DELETE FROM injury_updates WHERE injury_id = ?").bind(id),

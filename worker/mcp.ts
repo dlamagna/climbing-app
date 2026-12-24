@@ -4,9 +4,10 @@
 import { CHECKIN_FIELDS, checkinPatch, upsertCheckinPartial } from "./checkins";
 import { COACH_KEY, COACH_OFF_MESSAGE, coachEnabled } from "./coachSwitch";
 import { markConnectorUsed } from "./connector";
-import { type Env, type PlanEntry, addCoachNote, getProfile, insertSession, overview, resolveGym, setPlan, updateProfile } from "./db";
+import { type UserEnv, type PlanEntry, addCoachNote, getProfile, insertSession, overview, resolveGym, setPlan, updateProfile } from "./db";
 import { isIsoDate } from "./injury-dates";
 import { isOwnerInstance } from "./instance";
+import { schemaSql } from "./requestDb";
 import { ISSUE_LABELS, PRIORITIES, PRIORITY_TEXT, createIssue, githubEnabled, listIssues, listMilestones } from "./github";
 import { type Tool, dateSchema, today } from "./mcp-common";
 import { CHECKLIST_TOOL, InvalidParams, d1ChecklistLoader, handlePromptRequest } from "./mcp-prompts";
@@ -194,7 +195,7 @@ milestone when one fits; it is added to the roadmap issue. App feedback the clim
 in start_daily_review's changes.new_feedback, with the priority the climber picked (null = not picked, choose
 one); record what you did with each one with resolve_feedback.`;
 
-const instructions = (env: Env) => (isOwnerInstance(env) ? `${BASE_INSTRUCTIONS}\n\n${TRIAGE_INSTRUCTIONS}` : BASE_INSTRUCTIONS);
+const instructions = (env: UserEnv) => (isOwnerInstance(env) ? `${BASE_INSTRUCTIONS}\n\n${TRIAGE_INSTRUCTIONS}` : BASE_INSTRUCTIONS);
 
 function readOnlySql(sql: string): string {
   const s = sql.trim().replace(/;\s*$/, "");
@@ -211,7 +212,7 @@ function readOnlySql(sql: string): string {
   return s;
 }
 
-const issuesEnabled = (env: Env) => isOwnerInstance(env) && githubEnabled(env);
+const issuesEnabled = (env: UserEnv) => isOwnerInstance(env) && githubEnabled(env);
 
 const TOOLS: Tool[] = [
   {
@@ -227,7 +228,7 @@ const TOOLS: Tool[] = [
     },
     annotations: { readOnlyHint: true },
     run: async (a, env) => {
-      const o = await overview(env.DB, await today(env, a.date), a.days ?? 14);
+      const o = await overview(env.db, await today(env, a.date), a.days ?? 14);
       const warnings = profileInjuryWarnings(o.profile, o.active_injuries.length);
       return warnings.length ? { warnings, ...o } : o;
     },
@@ -239,10 +240,7 @@ const TOOLS: Tool[] = [
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
     run: async (_a, env) => {
-      const { results } = await env.DB.prepare(
-        "SELECT sql FROM sqlite_master WHERE type IN ('table', 'view', 'index') AND sql IS NOT NULL AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'd1_%'",
-      ).all<{ sql: string }>();
-      return annotateSchema(results.map((r) => r.sql).filter((sql) => !/app_feedback/i.test(sql)));
+      return annotateSchema((await schemaSql(env)).filter((sql) => !/app_feedback/i.test(sql)));
     },
   },
   {
@@ -334,7 +332,7 @@ const TOOLS: Tool[] = [
     },
     run: async (a, env) => {
       const entries = a.entries as PlanEntry[];
-      await setPlan(env.DB, entries, a.replace_dates ?? true, { source: "coach", keepAppEntries: a.keep_app_entries === true });
+      await setPlan(env.db, entries, a.replace_dates ?? true, { source: "coach", keepAppEntries: a.keep_app_entries === true });
       return { saved: entries.length };
     },
   },
@@ -344,7 +342,7 @@ const TOOLS: Tool[] = [
     inputSchema: { type: "object", properties: { from: dateSchema, to: dateSchema }, required: ["from", "to"] },
     annotations: { destructiveHint: true },
     run: async (a, env) => {
-      const r = await env.DB.prepare("DELETE FROM plan WHERE date BETWEEN ? AND ?").bind(a.from, a.to).run();
+      const r = await env.db.prepare("DELETE FROM plan WHERE date BETWEEN ? AND ?").bind(a.from, a.to).run();
       return { deleted: r.meta.changes };
     },
   },
@@ -356,7 +354,7 @@ const TOOLS: Tool[] = [
       properties: { text: { type: "string" }, date: { ...dateSchema, description: "Defaults to today" } },
       required: ["text"],
     },
-    run: async (a, env) => ({ id: await addCoachNote(env.DB, await today(env, a.date), a.text) }),
+    run: async (a, env) => ({ id: await addCoachNote(env.db, await today(env, a.date), a.text) }),
   },
   {
     name: "log_session",
@@ -415,15 +413,15 @@ const TOOLS: Tool[] = [
         ...a,
         tags: tagsColumn(a.tags),
         outdoor,
-        gym: await resolveGym(env.DB, a.gym, outdoor === 1),
+        gym: await resolveGym(env.db, a.gym, outdoor === 1),
         date: await today(env, a.date),
       };
-      if (!parts) return { id: await insertSession(env.DB, s) };
+      if (!parts) return { id: await insertSession(env.db, s) };
       const ids: number[] = [];
       // The rows share a client id stem (as in POST /api/sessions), so the app shows them as one session.
       const key = crypto.randomUUID();
       for (const [n, row] of splitSession({ ...s, type: parts[0].type, duration_min: partsTotal(parts) }, parts).entries()) {
-        ids.push(await insertSession(env.DB, row, n ? `${key}:part${n}` : key));
+        ids.push(await insertSession(env.db, row, n ? `${key}:part${n}` : key));
       }
       return { ids };
     },
@@ -443,7 +441,7 @@ const TOOLS: Tool[] = [
     run: async (a, env) => {
       if (a.date !== undefined && !isIsoDate(a.date)) throw new Error("date must be YYYY-MM-DD");
       const patch = checkinPatch(a);
-      return upsertCheckinPartial(env.DB, await today(env, a.date), patch);
+      return upsertCheckinPartial(env.db, await today(env, a.date), patch);
     },
   },
   {
@@ -461,7 +459,7 @@ const TOOLS: Tool[] = [
       required: ["name", "value"],
     },
     run: async (a, env) => {
-      const row = await env.DB.prepare(
+      const row = await env.db.prepare(
         "INSERT INTO benchmarks (date, name, value, unit, notes) VALUES (?, ?, ?, ?, ?) RETURNING id",
       )
         .bind(await today(env, a.date), a.name, String(a.value), a.unit ?? null, a.notes ?? null)
@@ -482,8 +480,8 @@ const TOOLS: Tool[] = [
       if (typeof a.values !== "object" || a.values === null) throw new Error("values must be an object");
       const { [COACH_KEY]: coachSwitch, ...values } = a.values;
       const { allowed, rejected } = splitProfileUpdate(values);
-      await updateProfile(env.DB, allowed);
-      const profile = await getProfile(env.DB);
+      await updateProfile(env.db, allowed);
+      const profile = await getProfile(env.db);
       const warnings = [
         ...(rejected.length ? [rejectedProfileWarning(rejected)] : []),
         ...(coachSwitch === undefined ? [] : [`Not saved: ${COACH_KEY}. The Claude coach switch is changed only in the app.`]),
@@ -531,11 +529,11 @@ const TOOLS: Tool[] = [
   },
 ];
 
-const tools = (env: Env) => TOOLS.filter((t) => !t.enabled || t.enabled(env));
+const tools = (env: UserEnv) => TOOLS.filter((t) => !t.enabled || t.enabled(env));
 
 type JsonRpc = { jsonrpc: "2.0"; id?: string | number | null; method?: string; params?: any };
 
-async function handleMessage(msg: JsonRpc, env: Env): Promise<object | null> {
+async function handleMessage(msg: JsonRpc, env: UserEnv): Promise<object | null> {
   const isRequest = msg.id !== undefined && msg.id !== null;
   if (!isRequest) return null; // notifications and client responses need no reply
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id: msg.id, result });
@@ -559,9 +557,9 @@ async function handleMessage(msg: JsonRpc, env: Env): Promise<object | null> {
       const tool = tools(env).find((t) => t.name === msg.params?.name);
       if (!tool) return fail(-32602, `Unknown tool: ${msg.params?.name}`);
       // Switched off in the app: refused, and it doesn't count as the connector being used.
-      if (!(await coachEnabled(env.DB))) return reply({ content: [{ type: "text", text: COACH_OFF_MESSAGE }], isError: true });
+      if (!(await coachEnabled(env.db))) return reply({ content: [{ type: "text", text: COACH_OFF_MESSAGE }], isError: true });
       // The app's Coach tab shows setup steps until this (#148). Never fails the call.
-      await markConnectorUsed(env.DB).catch((e) => console.error("connector use not recorded", e));
+      await markConnectorUsed(env.db).catch((e) => console.error("connector use not recorded", e));
       try {
         const result = await tool.run(msg.params?.arguments ?? {}, env);
         const text = typeof result === "string" ? result : JSON.stringify(result, null, 2);
@@ -573,7 +571,7 @@ async function handleMessage(msg: JsonRpc, env: Env): Promise<object | null> {
     case "prompts/list":
     case "prompts/get":
       // The lists stay (they hold no data), so a connector added while off works once switched on.
-      if (msg.method === "prompts/get" && !(await coachEnabled(env.DB))) return fail(-32000, COACH_OFF_MESSAGE);
+      if (msg.method === "prompts/get" && !(await coachEnabled(env.db))) return fail(-32000, COACH_OFF_MESSAGE);
       try {
         return reply(await handlePromptRequest(msg.method, msg.params, d1ChecklistLoader(env)));
       } catch (e) {
@@ -585,7 +583,7 @@ async function handleMessage(msg: JsonRpc, env: Env): Promise<object | null> {
   }
 }
 
-export async function handleMcp(req: Request, env: Env): Promise<Response> {
+export async function handleMcp(req: Request, env: UserEnv): Promise<Response> {
   if (req.method !== "POST") {
     // Stateless server: no standalone SSE stream and no sessions to delete.
     return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });

@@ -1,13 +1,13 @@
 // Starting the coach review or the issue worker from the app (#73).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Env } from "./db";
+import { OWNER_ID, type UserEnv, userEnv } from "./requestDb";
 import { COOLDOWN_MS, fireRoutine, isRoutineName, resetCooldowns, routinesAvailable } from "./routines";
 
 const URL_OK = "https://api.anthropic.com/v1/claude_code/routines/trig_abc123/fire";
-const env = {
+const env = userEnv({
   COACH_REVIEW_FIRE_URL: URL_OK,
   COACH_REVIEW_FIRE_TOKEN: "sk-ant-oat01-test",
-} as unknown as Env;
+} as unknown as UserEnv, OWNER_ID);
 
 beforeEach(() => resetCooldowns());
 afterEach(() => vi.unstubAllGlobals());
@@ -15,8 +15,8 @@ afterEach(() => vi.unstubAllGlobals());
 describe("routinesAvailable", () => {
   it("lists only routines with a valid trigger URL and a token", async () => {
     expect(await routinesAvailable(env)).toEqual({ review: true, worker: false });
-    expect(await routinesAvailable({} as unknown as Env)).toEqual({ review: false, worker: false });
-    const bad = { ...env, COACH_REVIEW_FIRE_URL: "https://example.com/v1/claude_code/routines/trig_abc/fire" } as unknown as Env;
+    expect(await routinesAvailable(userEnv({} as unknown as UserEnv, OWNER_ID))).toEqual({ review: false, worker: false });
+    const bad = { ...env, COACH_REVIEW_FIRE_URL: "https://example.com/v1/claude_code/routines/trig_abc/fire" } as unknown as UserEnv;
     expect((await routinesAvailable(bad)).review).toBe(false);
   });
 

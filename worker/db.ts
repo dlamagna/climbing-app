@@ -1,5 +1,6 @@
 // Data access shared by the phone app's REST API and the MCP server.
 
+import type { ScopedDb } from "./scoped";
 import {
   type BenchmarkResult,
   type ExpectedBenchmark,
@@ -17,33 +18,15 @@ import { CLIMB_DAYS_AHEAD } from "./coachTopics";
 import { type GradedSession, gradeProgress, parseGrade } from "./grades";
 import { allColumns } from "./partial";
 import { type PlanRow, type PlanStatus, type SessionRow, adherence, planView, weekSummary } from "./plan";
-import type { FeedbackService } from "./sharedFeedback";
 import { type ReadinessCheckin, type ReadinessInjury, readiness } from "./readiness";
 import { type KnownGym, canonicalGym, normalizeGym } from "./gyms";
-import { SESSION_COLUMNS, outdoorColumn, updateSessionFields } from "./sessions";
+import { SESSION_COLUMNS, outdoorColumn, requirePlanEntry, updateSessionFields } from "./sessions";
 import { type MixSession, mixWindows } from "./typeGroups";
 import { type WeekCheckin, computeWeekSummary } from "./weekSummary";
 
 export { FINGER_TYPES, addDays, mondayOf, type WeekLoad } from "./load";
 
-export interface Env {
-  DB: D1Database;
-  ASSETS: Fetcher;
-  APP_TOKEN?: string;
-  MCP_TOKEN?: string;
-  GITHUB_TOKEN?: string; // optional, enables the issue tools (see worker/github.ts)
-  GITHUB_REPO?: string; // "owner/repo"
-  GITHUB_ROADMAP_ISSUE?: string; // optional: number of the roadmap issue new issues are listed in
-  DEPLOYED_COMMIT_EPOCH?: string; // set by CI on deploy: the deployed commit's time in unix seconds (#70)
-  INSTANCE_ID?: string; // set on added instances only (#145)
-  FEEDBACK?: FeedbackService; // added instances only: the owner's feedback, through a service binding (#146)
-  // Optional secrets: the API triggers of the coach review and issue worker routines, so the app can start
-  // them (worker/routines.ts). Each URL is the one shown with its token at claude.ai/code/routines.
-  COACH_REVIEW_FIRE_URL?: string;
-  COACH_REVIEW_FIRE_TOKEN?: string;
-  ISSUE_WORKER_FIRE_URL?: string;
-  ISSUE_WORKER_FIRE_TOKEN?: string;
-}
+export type { Env, UserEnv } from "./requestDb";
 
 type Row = Record<string, unknown>;
 
@@ -55,17 +38,17 @@ export function todayIn(timeZone: string | undefined): string {
   }
 }
 
-async function all<T = Row>(db: D1Database, sql: string, ...params: unknown[]): Promise<T[]> {
+async function all<T = Row>(db: ScopedDb, sql: string, ...params: unknown[]): Promise<T[]> {
   const { results } = await db.prepare(sql).bind(...params).all<T>();
   return results;
 }
 
-export async function getProfile(db: D1Database): Promise<Record<string, string>> {
+export async function getProfile(db: ScopedDb): Promise<Record<string, string>> {
   const rows = await all<{ key: string; value: string }>(db, "SELECT key, value FROM profile ORDER BY key");
   return Object.fromEntries(rows.filter((r) => r.key !== COACH_KEY).map((r) => [r.key, r.value])); // the switch isn't a fact
 }
 
-export async function updateProfile(db: D1Database, values: Record<string, string | null>) {
+export async function updateProfile(db: ScopedDb, values: Record<string, string | null>) {
   const facts = Object.entries(values).filter(([key]) => key !== COACH_KEY); // only setCoachEnabled writes it
   const stmts = facts.map(([key, value]) =>
     value === null || value === ""
@@ -93,17 +76,17 @@ export interface Checkin {
 
 // The app saves the whole form, so every column is written (missing ones as null). MCP's partial
 // update uses the same builder with only the fields it was given (worker/checkins.ts).
-function checkinStmt(db: D1Database, date: string, c: Checkin) {
+function checkinStmt(db: ScopedDb, date: string, c: Checkin) {
   const { sql, params } = checkinUpsertSql(date, allColumns(CHECKIN_COLUMNS, c as Record<string, unknown>));
   return db.prepare(sql).bind(...params);
 }
 
-export async function upsertCheckin(db: D1Database, date: string, c: Checkin) {
+export async function upsertCheckin(db: ScopedDb, date: string, c: Checkin) {
   await checkinStmt(db, date, c).run();
 }
 
 // Moves a check-in to another day (still one per day: it replaces whatever was on the new date).
-export async function moveCheckin(db: D1Database, from: string, to: string, c: Checkin) {
+export async function moveCheckin(db: ScopedDb, from: string, to: string, c: Checkin) {
   await db.batch([checkinStmt(db, to, c), db.prepare("DELETE FROM checkins WHERE date = ?").bind(from)]);
 }
 
@@ -121,7 +104,8 @@ export interface Session {
 }
 
 // clientId makes the insert idempotent: replaying the same write returns the original row's id.
-export async function insertSession(db: D1Database, s: Session, clientId: string | null = null): Promise<number> {
+export async function insertSession(db: ScopedDb, s: Session, clientId: string | null = null): Promise<number> {
+  await requirePlanEntry(db, s.plan_id);
   const row = await db
     .prepare(
       `INSERT INTO sessions (date, type, duration_min, rpe, max_grade, notes, plan_id, tags, outdoor, gym, client_id)
@@ -138,7 +122,7 @@ export async function insertSession(db: D1Database, s: Session, clientId: string
 // Gyms used so far (#48), most recently used first: the app's dropdown and get_overview's gyms.
 // Indoor sessions give gyms, outdoor ones give locations (#120): the same column, listed separately by the
 // outdoor flag, so a gym is never offered as a location or the other way round.
-export async function knownGyms(db: D1Database, outdoor = false): Promise<KnownGym[]> {
+export async function knownGyms(db: ScopedDb, outdoor = false): Promise<KnownGym[]> {
   return all<KnownGym>(
     db,
     "SELECT gym AS name, COUNT(*) AS sessions, MAX(date) AS last_used FROM sessions WHERE gym IS NOT NULL AND COALESCE(outdoor, 0) = ? GROUP BY gym ORDER BY last_used DESC, sessions DESC",
@@ -147,12 +131,12 @@ export async function knownGyms(db: D1Database, outdoor = false): Promise<KnownG
 }
 
 // A gym typed with different case, accents or spacing is stored with the existing spelling.
-export async function resolveGym(db: D1Database, input: unknown, outdoor = false): Promise<string | null> {
+export async function resolveGym(db: ScopedDb, input: unknown, outdoor = false): Promise<string | null> {
   if (normalizeGym(input) === null) return null;
   return canonicalGym(input, (await knownGyms(db, outdoor)).map((g) => g.name));
 }
 
-export async function idForClientId(db: D1Database, table: "sessions" | "hang_logs" | "injuries", clientId: string): Promise<number> {
+export async function idForClientId(db: ScopedDb, table: "sessions" | "hang_logs" | "injuries", clientId: string): Promise<number> {
   const row = await db.prepare(`SELECT id FROM ${table} WHERE client_id = ?`).bind(clientId).first<{ id: number }>();
   return row!.id;
 }
@@ -160,7 +144,7 @@ export async function idForClientId(db: D1Database, table: "sessions" | "hang_lo
 // The app's edit form sends every field; see worker/sessions.ts for the column whitelist. plan_id is the
 // exception: only changed when passed (the edit form doesn't send it), so an edit keeps a pinned plan link.
 // outdoor is NOT NULL: missing means indoors, like a missing optional field is cleared.
-export async function updateSession(db: D1Database, id: number, s: Session): Promise<boolean> {
+export async function updateSession(db: ScopedDb, id: number, s: Session): Promise<boolean> {
   const values = allColumns(SESSION_COLUMNS.filter((c) => c !== "plan_id"), s as unknown as Record<string, unknown>);
   if (s.plan_id !== undefined) values.plan_id = s.plan_id;
   values.outdoor = outdoorColumn(s.outdoor);
@@ -188,7 +172,7 @@ export interface SetPlanOptions {
 // so re-planning a week doesn't leave duplicates behind (their status overrides and pinned session links go
 // with them; statuses are re-derived against the new entries). keepAppEntries limits that to coach entries
 // (source 'coach', or NULL from before the column existed) with no status override.
-export async function setPlan(db: D1Database, entries: PlanEntry[], replaceDates: boolean, opts: SetPlanOptions) {
+export async function setPlan(db: ScopedDb, entries: PlanEntry[], replaceDates: boolean, opts: SetPlanOptions) {
   const dates = [...new Set(entries.map((e) => e.date))];
   const expected = entries.map((e) => encodeExpected(parseExpectedBenchmarks(e.expected_benchmarks)));
   const replace = opts.keepAppEntries
@@ -213,7 +197,7 @@ const maxDate = (a: string, b: string) => (a > b ? a : b);
 // Plan entries from..to with their derived status and conflict flags (worker/plan.ts), and expected_benchmarks
 // as a list ([] when none) rather than the stored JSON. Reads a wider window so conflicts see the last week
 // and the next planned days whatever range the caller asked for.
-export async function getPlan(db: D1Database, from: string, to: string, today: string) {
+export async function getPlan(db: ScopedDb, from: string, to: string, today: string) {
   const lo = minDate(from, addDays(today, -7));
   const hi = maxDate(to, addDays(today, 14));
   const [entries, sessions] = await Promise.all([
@@ -237,7 +221,7 @@ export async function getPlan(db: D1Database, from: string, to: string, today: s
 }
 
 // Hand-picked status for a plan entry; null goes back to automatic.
-export async function setPlanStatus(db: D1Database, id: number, status: PlanStatus | null): Promise<boolean> {
+export async function setPlanStatus(db: ScopedDb, id: number, status: PlanStatus | null): Promise<boolean> {
   const { meta } = await db.prepare("UPDATE plan SET status_override = ? WHERE id = ?").bind(status, id).run();
   return meta.changes > 0;
 }
@@ -245,7 +229,7 @@ export async function setPlanStatus(db: D1Database, id: number, status: PlanStat
 // Benchmark results entered with a session: upserted per (session, name) with the session's date, cleared
 // ones removed. (Editing a session's date moves its results too, see updateSessionFields.)
 export function sessionBenchmarkStmts(
-  db: D1Database,
+  db: ScopedDb,
   sessionId: number,
   date: string,
   writes: { save: BenchmarkResult[]; clear: string[] },
@@ -265,7 +249,7 @@ export function sessionBenchmarkStmts(
   ];
 }
 
-export async function addCoachNote(db: D1Database, date: string, text: string): Promise<number> {
+export async function addCoachNote(db: ScopedDb, date: string, text: string): Promise<number> {
   const row = await db
     .prepare("INSERT INTO coach_notes (date, text) VALUES (?, ?) RETURNING id")
     .bind(date, text)
@@ -274,7 +258,7 @@ export async function addCoachNote(db: D1Database, date: string, text: string): 
 }
 
 // Each update carries the load of the day before, so Claude can tell whether a session aggravated it.
-export async function activeInjuries(db: D1Database) {
+export async function activeInjuries(db: ScopedDb) {
   const injuries = await all<Row & { id: number }>(
     db,
     `SELECT i.*, s.date AS session_date, s.type AS session_type, s.duration_min AS session_duration_min,
@@ -298,7 +282,7 @@ export async function activeInjuries(db: D1Database) {
 }
 
 // Training load stats (7-day vs previous 28 days, with a cold-start baseline); see worker/load.ts.
-export async function loadStats(db: D1Database, today: string, weeks = 6) {
+export async function loadStats(db: ScopedDb, today: string, weeks = 6) {
   const { from, to } = loadWindow(today, weeks);
   const [rows, first] = await Promise.all([
     all<LoadRow>(db, "SELECT date, type, duration_min * rpe AS load, tags FROM sessions WHERE date BETWEEN ? AND ?", from, to),
@@ -307,10 +291,10 @@ export async function loadStats(db: D1Database, today: string, weeks = 6) {
   return computeLoadStats(rows, today, first?.first ?? null, weeks);
 }
 
-export const sessionsBetween = (db: D1Database, from: string, to: string) =>
+export const sessionsBetween = (db: ScopedDb, from: string, to: string) =>
   all(db, "SELECT * FROM sessions WHERE date BETWEEN ? AND ? ORDER BY date DESC, id DESC", from, to);
 
-export async function history(db: D1Database, from: string, to: string) {
+export async function history(db: ScopedDb, from: string, to: string) {
   const [sessions, checkins, hangs] = await Promise.all([
     sessionsBetween(db, from, to),
     all(db, "SELECT * FROM checkins WHERE date BETWEEN ? AND ? ORDER BY date DESC", from, to),
@@ -320,7 +304,7 @@ export async function history(db: D1Database, from: string, to: string) {
 }
 
 // Check-ins dated Monday to today, for the weekly summary.
-const weekCheckins = (db: D1Database, today: string) =>
+const weekCheckins = (db: ScopedDb, today: string) =>
   all<WeekCheckin>(db, "SELECT date, sleep_hours, sleep_quality, drinks FROM checkins WHERE date BETWEEN ? AND ?", mondayOf(today), today);
 
 // The weekly summary (worker/weekSummary.ts), the same for the app and the coach. getPlan's entries and sessions
@@ -334,7 +318,7 @@ function weekSummaryOf(
   return computeWeekSummary({ today, checkins, sessions: plan.sessions, plan: plan.all, load });
 }
 
-export async function todayView(db: D1Database, today: string) {
+export async function todayView(db: ScopedDb, today: string) {
   // The weekly "which days" question (#54), before reading questions. Not before a coach is connected (#148),
   // nor while the coach is switched off.
   if ((await connectorUsed(db)) && (await coachEnabled(db))) await ensureWeeklyQuestion(db, today);
@@ -386,7 +370,7 @@ function todayReadiness(
 }
 
 // Everything Claude needs to answer "how should I train today?" in one call.
-export async function overview(db: D1Database, today: string, days: number) {
+export async function overview(db: ScopedDb, today: string, days: number) {
   const from = addDays(today, -(days - 1));
   const [profile, injuries, load, hist, plan, coachNotes, benchmarks, resolved, tests, mixRows, week, gyms, locations, questions, run, picked, graded] = await Promise.all([
     getProfile(db),
@@ -447,7 +431,7 @@ function withGrade(s: Row) {
 
 // Benchmark names already in use (so planned tests reuse them and charts line up) and planned tests from
 // the last 7 days that have no result yet (so the coach can reschedule them).
-async function benchmarkOverview(db: D1Database, today: string) {
+async function benchmarkOverview(db: ScopedDb, today: string) {
   const [names, plan, logged] = await Promise.all([
     all(db, "SELECT name, unit, COUNT(*) AS results, MAX(date) AS last_date FROM benchmarks GROUP BY name, unit ORDER BY name"),
     all<{ date: string; title: string; expected_benchmarks: string }>(
