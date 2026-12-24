@@ -751,11 +751,15 @@ export async function changesSince(
 export const FEEDBACK_COLUMNS =
   "id, text, status, priority, issue_number, issue_url, reply, handled_at, created_at, source_instance, source_name";
 
-// The owner's feedback list: items waiting for approval first (#147), then newest first.
+// The owner's feedback list: items waiting for approval first (#147), then newest first. Waiting items (capped per
+// sender) come on top of the 50 others, so they never push the owner's own out of the list (#187).
 export const listFeedback = (db: ScopedDb) =>
   all<FeedbackRow>(
     db,
-    `SELECT ${FEEDBACK_COLUMNS} FROM app_feedback ORDER BY (status = 'waiting_approval') DESC, id DESC LIMIT 50`,
+    `SELECT ${FEEDBACK_COLUMNS} FROM app_feedback
+     WHERE status = 'waiting_approval'
+        OR id IN (SELECT id FROM app_feedback WHERE status <> 'waiting_approval' ORDER BY id DESC LIMIT 50)
+     ORDER BY (status = 'waiting_approval') DESC, id DESC`,
   );
 
 export const countWaitingFeedback = async (db: ScopedDb): Promise<number> =>
