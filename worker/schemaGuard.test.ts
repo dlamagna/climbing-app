@@ -6,7 +6,7 @@ import { SCOPED_TABLES } from "./scoped";
 import { migratedSqlite } from "./testkit";
 
 // Unique keys that may leave user_id out: they start with the id of a parent row, which belongs to one user, so two
-// users can only meet if one links to the other's row (refused by the routes, worker/routesTwoUsers.test.ts).
+// users can only meet if one links to the other's row. The checks that refuse such a link are still to come (#192 item 4).
 const PARENT_KEYS = new Set(["benchmarks(session_id,name)", "injury_updates(injury_id,date)"]);
 // users is the list of users itself.
 const WITHOUT_USER = new Set(["users"]);
@@ -19,14 +19,20 @@ const tables = all("SELECT name FROM sqlite_master WHERE type = 'table'")
   .filter((t) => isUserTable(t) || t.startsWith("_"))
   .filter((t) => !t.startsWith("sqlite_"));
 
-// The columns of each unique index and primary key. A single INTEGER PRIMARY KEY is a surrogate id (the rowid).
+// The columns of each unique index and primary key. A single INTEGER `id` primary key is a surrogate id, unless a
+// CHECK pins it to one value (a singleton row). Any other single INTEGER primary key is a natural key: it is the
+// rowid, so index_list does not list it.
 function uniqueKeys(table: string): string[][] {
   const columns = all(`PRAGMA table_info("${table}")`);
   const pk = columns.filter((c) => c.pk).sort((a, b) => a.pk - b.pk);
-  const surrogate = pk.length === 1 && pk[0].name === "id" && /^integer$/i.test(pk[0].type);
-  const keys = all(`PRAGMA index_list("${table}")`)
+  const integer = pk.length === 1 && /^integer$/i.test(pk[0].type);
+  const sql = all(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '${table}'`)[0].sql as string;
+  const surrogate = integer && pk[0].name === "id" && !/\bcheck\s*\(\s*["`[]?id\b["`\]]?\s*=/i.test(sql);
+  const indexes = all(`PRAGMA index_list("${table}")`);
+  const keys = indexes
     .filter((i) => i.unique && !(surrogate && i.origin === "pk"))
     .map((i) => all(`PRAGMA index_info("${i.name}")`).map((c) => c.name as string));
+  if (integer && !surrogate && !indexes.some((i) => i.origin === "pk")) keys.push([pk[0].name]);
   return keys;
 }
 
@@ -46,6 +52,19 @@ describe("schema guard", () => {
 
   it("every table with a user_id is reachable through the scoped handle", () => {
     expect(tables.filter((t) => !WITHOUT_USER.has(t)).sort()).toEqual([...SCOPED_TABLES].sort());
+  });
+
+  // An INTEGER PRIMARY KEY is the rowid, so PRAGMA index_list has no entry for it.
+  it.each([
+    ["a natural INTEGER primary key", "day INTEGER PRIMARY KEY", "day"],
+    ["an id pinned to one value (singleton)", "id INTEGER PRIMARY KEY CHECK (id = 1)", "id"],
+  ])("#192 the guard reports %s", (_, column, key) => {
+    db.exec(`CREATE TABLE throwaway (${column}, user_id INTEGER NOT NULL)`);
+    try {
+      expect(uniqueKeys("throwaway")).toEqual([[key]]);
+    } finally {
+      db.exec("DROP TABLE throwaway");
+    }
   });
 
   it("the guard sees unique keys (it is not matching nothing)", () => {

@@ -42,8 +42,8 @@ function database(name, files) {
     }),
   );
   const run = (...args) => {
-    const r = spawnSync(wrangler, ["d1", ...args, "--local", "--config", config, "--persist-to", join(dir, "state")], { env, cwd: dir, encoding: "utf8" });
-    if (r.status !== 0) fail(`wrangler d1 ${args.join(" ")} (${name})\n${r.stdout}\n${r.stderr}`);
+    const r = spawnSync(wrangler, ["d1", ...args, "--local", "--config", config, "--persist-to", join(dir, "state")], { env, cwd: dir, encoding: "utf8", timeout: 120_000 });
+    if (r.status !== 0) fail(`wrangler d1 ${args.join(" ")} (${name}) ${r.error?.message ?? ""}\n${r.stdout}\n${r.stderr}`);
     return r.stdout;
   };
   const query = (sql) => {
