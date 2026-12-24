@@ -10,10 +10,14 @@ const INTERNAL_TABLE = /^(sqlite_|d1_|_)/;
 
 export const isUserTable = (name: string) => !INTERNAL_TABLE.test(name);
 
-// Table names from sqlite_master, so tables added by later migrations are exported automatically.
+// The tables to export, sorted.
 export const userTables = (names: string[]) => names.filter(isUserTable).sort();
 
-// Identifiers can't be bound as parameters; only names that came from sqlite_master get here.
+// The order rows are exported in: the order they were added, or their natural key where there is no id.
+const NATURAL_ORDER: Record<string, string> = { checkins: "date", profile: "key" };
+export const exportOrder = (table: string) => NATURAL_ORDER[table] ?? "id";
+
+// Quotes an SQL identifier.
 export const quoteIdent = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 export function exportFilename(date: string, format: "json" | "csv" = "json", table?: string): string {

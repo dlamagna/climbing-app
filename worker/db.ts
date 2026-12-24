@@ -105,6 +105,11 @@ export interface Session {
 
 // clientId makes the insert idempotent: replaying the same write returns the original row's id.
 export async function insertSession(db: ScopedDb, s: Session, clientId: string | null = null): Promise<number> {
+  // A replay returns the stored row before anything is checked: its plan entry may be gone by now.
+  if (clientId !== null) {
+    const stored = await db.prepare("SELECT id FROM sessions WHERE client_id = ?").bind(clientId).first<{ id: number }>();
+    if (stored) return stored.id;
+  }
   await requirePlanEntry(db, s.plan_id);
   const row = await db
     .prepare(
@@ -207,7 +212,7 @@ export async function getPlan(db: ScopedDb, from: string, to: string, today: str
     all<SessionRow>(
       db,
       `SELECT id, date, type, duration_min, rpe, plan_id, gym FROM sessions
-       WHERE date BETWEEN ? AND ? OR plan_id IN (SELECT id FROM plan WHERE date BETWEEN ? AND ?)`,
+       WHERE date BETWEEN ? AND ? OR plan_id IN (SELECT id FROM plan WHERE date BETWEEN ? AND ?) ORDER BY id`,
       lo, hi, lo, hi,
     ),
   ]);
@@ -264,7 +269,7 @@ export async function activeInjuries(db: ScopedDb) {
     `SELECT i.*, s.date AS session_date, s.type AS session_type, s.duration_min AS session_duration_min,
        s.rpe AS session_rpe
      FROM injuries i LEFT JOIN sessions s ON s.id = i.session_id
-     WHERE i.resolved_on IS NULL ORDER BY i.started_on`,
+     WHERE i.resolved_on IS NULL ORDER BY i.started_on, i.id`,
   );
   const fingerTypes = FINGER_TYPES.map((t) => `'${t}'`).join(", ");
   for (const inj of injuries) {
@@ -305,7 +310,7 @@ export async function history(db: ScopedDb, from: string, to: string) {
 
 // Check-ins dated Monday to today, for the weekly summary.
 const weekCheckins = (db: ScopedDb, today: string) =>
-  all<WeekCheckin>(db, "SELECT date, sleep_hours, sleep_quality, drinks FROM checkins WHERE date BETWEEN ? AND ?", mondayOf(today), today);
+  all<WeekCheckin>(db, "SELECT date, sleep_hours, sleep_quality, drinks FROM checkins WHERE date BETWEEN ? AND ? ORDER BY date", mondayOf(today), today);
 
 // The weekly summary (worker/weekSummary.ts), the same for the app and the coach. getPlan's entries and sessions
 // always cover Monday to Sunday of this week, and load.weeks ends with this week.
@@ -382,14 +387,14 @@ export async function overview(db: ScopedDb, today: string, days: number) {
     all(db, "SELECT date, name, value, unit, notes FROM benchmarks ORDER BY date DESC LIMIT 30"),
     all(db, "SELECT body_part, side, started_on, resolved_on FROM injuries WHERE resolved_on IS NOT NULL ORDER BY resolved_on DESC LIMIT 5"),
     benchmarkOverview(db, today),
-    all<MixSession>(db, "SELECT date, type, duration_min, rpe, outdoor FROM sessions WHERE date BETWEEN ? AND ?", addDays(today, -27), today),
+    all<MixSession>(db, "SELECT date, type, duration_min, rpe, outdoor FROM sessions WHERE date BETWEEN ? AND ? ORDER BY id", addDays(today, -27), today),
     weekCheckins(db, today),
     knownGyms(db),
     knownGyms(db, true),
     pendingQuestions(db, today),
     lastRun(db),
     currentClimbingDays(db, today),
-    all<GradedSession>(db, "SELECT date, type, max_grade FROM sessions WHERE max_grade IS NOT NULL AND date <= ?", today),
+    all<GradedSession>(db, "SELECT date, type, max_grade FROM sessions WHERE max_grade IS NOT NULL AND date <= ? ORDER BY id", today),
   ]);
   return {
     today,
@@ -436,11 +441,11 @@ async function benchmarkOverview(db: ScopedDb, today: string) {
     all(db, "SELECT name, unit, COUNT(*) AS results, MAX(date) AS last_date FROM benchmarks GROUP BY name, unit ORDER BY name"),
     all<{ date: string; title: string; expected_benchmarks: string }>(
       db,
-      "SELECT date, title, expected_benchmarks FROM plan WHERE date BETWEEN ? AND ? AND expected_benchmarks IS NOT NULL",
+      "SELECT date, title, expected_benchmarks FROM plan WHERE date BETWEEN ? AND ? AND expected_benchmarks IS NOT NULL ORDER BY id",
       addDays(today, -7),
       addDays(today, -1),
     ).then((rows) => rows.map((r) => ({ ...r, expected_benchmarks: decodeExpected(r.expected_benchmarks) }))),
-    all<{ date: string; name: string }>(db, "SELECT date, name FROM benchmarks WHERE date BETWEEN ? AND ?", addDays(today, -7), today),
+    all<{ date: string; name: string }>(db, "SELECT date, name FROM benchmarks WHERE date BETWEEN ? AND ? ORDER BY id", addDays(today, -7), today),
   ]);
   return { benchmark_names: names, missing_benchmarks_last_7_days: missingBenchmarks(plan, logged, today, 7) };
 }

@@ -33,7 +33,7 @@ import { feedbackService, ownerRows, unwrap } from "./sharedFeedback";
 import { isRoutineName, reviewSource, routinesAvailable } from "./routines";
 import { removeTrigger, saveTrigger } from "./routineSecrets";
 import { autoStartStatus, startAfterWrite, startFromApp } from "./autoStart";
-import { buildExport, exportFilename, toCsv, userTables } from "./export";
+import { buildExport, exportFilename, toCsv, userTables, exportOrder } from "./export";
 import {
   type InjuryUpdate,
   type NewInjury,
@@ -155,10 +155,10 @@ const afterWrite = (c: C) => {
   );
 };
 
-// MCP: the token can go in the path (claude.ai connectors only take a URL) or as a bearer header.
 // Which user a request acts for: set once, after its token is accepted.
 const signIn = (c: C) => c.set("env", userEnv(c.env, requestUserId()));
 
+// MCP: the token can go in the path (claude.ai connectors only take a URL) or as a bearer header.
 app.all("/mcp/:token", async (c) => {
   if (!tokenMatches(c.req.param("token"), c.env.MCP_TOKEN)) return c.text("Unauthorized", 401);
   signIn(c);
@@ -368,7 +368,7 @@ api.get("/session-notes", async (c) => {
 api.get("/injuries", async (c) => {
   const [active, { results: resolved }] = await Promise.all([
     activeInjuries(c.var.env.db),
-    c.var.env.db.prepare("SELECT * FROM injuries WHERE resolved_on IS NOT NULL ORDER BY resolved_on DESC LIMIT 20").all(),
+    c.var.env.db.prepare("SELECT * FROM injuries WHERE resolved_on IS NOT NULL ORDER BY resolved_on DESC, id LIMIT 20").all(),
   ]);
   // Healed injuries carry their daily updates too, for the calendar and the edit form.
   for (const inj of resolved as { id: number; updates?: unknown }[]) {
@@ -600,7 +600,7 @@ api.get("/export", async (c) => {
     const table = c.req.query("table");
     if (!table || !tables.includes(table)) throw new BadRequest(`table must be one of: ${tables.join(", ")}`);
     const columns = await tableColumns(c.env, table);
-    const { results } = await db.prepare(`SELECT * FROM ${table}`).all();
+    const { results } = await db.prepare(`SELECT * FROM ${table} ORDER BY ${exportOrder(table)}`).all();
     return c.body(toCsv(columns, results), 200, {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${exportFilename(date, "csv", table)}"`,
@@ -608,7 +608,7 @@ api.get("/export", async (c) => {
     });
   }
 
-  const rows = tables.length ? await db.batch(tables.map((t) => db.prepare(`SELECT * FROM ${t}`))) : [];
+  const rows = tables.length ? await db.batch(tables.map((t) => db.prepare(`SELECT * FROM ${t} ORDER BY ${exportOrder(t)}`))) : [];
   const schemaVersion = await lastMigration(c.env);
   const file = buildExport(
     Object.fromEntries(tables.map((t, i) => [t, rows[i].results as Record<string, unknown>[]])),

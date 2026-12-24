@@ -155,7 +155,7 @@ export async function markSessionWarmup(db: ScopedDb, sessionId: number): Promis
   if (!session) throw new NotFound(`Session ${sessionId} not found`);
   if (session.type !== "hangboard") throw new BadRequest(NOT_HANGBOARD_MESSAGE);
   const [hangs, others] = await db.batch([
-    db.prepare("SELECT id, preset, warmup, client_id FROM hang_logs WHERE date = ?").bind(session.date),
+    db.prepare("SELECT id, preset, warmup, client_id FROM hang_logs WHERE date = ? ORDER BY id").bind(session.date),
     db.prepare("SELECT client_id FROM sessions WHERE date = ? AND id != ? AND client_id IS NOT NULL").bind(session.date, session.id),
   ]);
   const hang = pickWarmupHang(
