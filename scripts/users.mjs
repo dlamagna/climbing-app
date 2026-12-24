@@ -274,15 +274,17 @@ export async function main(argv, deps) {
   }
 }
 
-function realDeps() {
+export function realDeps(spawn = spawnSync) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   return {
     root,
     env: process.env,
     run(command, args) {
       // wrangler through node, from node_modules: no shell, so no argument is ever interpreted.
-      const result = spawnSync(process.execPath, [join(root, "node_modules/wrangler/bin/wrangler.js"), ...args], {
+      // Its debug log would keep a second copy of everything a query returns, outside .users/exports.
+      const result = spawn(process.execPath, [join(root, "node_modules/wrangler/bin/wrangler.js"), ...args], {
         cwd: root,
+        env: { ...process.env, WRANGLER_WRITE_LOGS: "false" },
         input: "",
         encoding: "utf8",
         maxBuffer: 256 * 1024 * 1024,

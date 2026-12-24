@@ -9,7 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { isUserTable } from "../worker/export";
 import { SCOPED_TABLES } from "../worker/scoped";
 import { APP_TOKEN, addUser, migratedSqlite, polyfillTimingSafeEqual, testApp } from "../worker/testkit";
-import { DEFAULT_PRESETS, USER_TABLES, main } from "./users.mjs";
+import { DEFAULT_PRESETS, USER_TABLES, main, realDeps } from "./users.mjs";
 
 const URL_ = "https://climb.example";
 const sha = (t) => createHash("sha256").update(t).digest("hex");
@@ -65,6 +65,9 @@ const cli = (argv, { env = {}, ask = async () => null } = {}) =>
   });
 
 const out = () => lines.join("\n");
+// The status of a request with a connector token.
+const connector = async (token) =>
+  (await app.send("POST", "/mcp", { token, body: { jsonrpc: "2.0", id: 1, method: "tools/list" } })).status;
 const all = (sql, ...p) => db.prepare(sql).all(...p);
 const userRow = (id) => all("SELECT * FROM users WHERE id = ?", id)[0];
 const add = async () => {
@@ -212,6 +215,7 @@ describe("#187 list, deactivate, reactivate, rotate", () => {
     const u = await add();
     expect(await cli(["deactivate", String(u.id)])).toBe(0);
     expect((await app.send("GET", "/api/profile", { token: u.app })).status).toBe(401);
+    expect(await connector(u.mcp)).toBe(401);
     expect(await cli(["reactivate", String(u.id)])).toBe(0);
     expect((await app.send("GET", "/api/profile", { token: u.app })).status).toBe(200);
   });
@@ -322,7 +326,8 @@ describe("#187 delete", () => {
     expect(others()).toEqual(before);
     expect(all("SELECT text FROM app_feedback WHERE source_instance = ?", `user:${a.id}`)).toEqual([]);
     expect(readExport(".json")).toContain("feedback-of-a");
-    for (const token of [a.app]) expect((await app.send("GET", "/api/profile", { token })).status).toBe(401);
+    expect((await app.send("GET", "/api/profile", { token: a.app })).status).toBe(401);
+    expect(await connector(a.mcp)).toBe(401);
   });
 
   it("#187 never gives a deleted user's id to a new one, and a deleted user stays deleted", async () => {
@@ -352,6 +357,19 @@ describe("#187 delete", () => {
     expect(countOf("sessions", a.id)).toBe(0);
   });
 
+  it("#187 a delete that fails part way changes nothing", async () => {
+    const a = await add();
+    fill(a.id, "row-of-a");
+    memberFeedback(a.id, "feedback-of-a");
+    // sessions is deleted late in the batch, after the users row, the feedback and most tables.
+    db.exec("CREATE TRIGGER refuse BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'no'); END");
+    const state = () => [userRow(a.id), ...tablesWithUserId().map((t) => all(`SELECT * FROM ${t} ORDER BY rowid`))];
+    const before = state();
+    expect(await cli(["delete", String(a.id), "--confirm", String(a.id)])).toBe(1);
+    expect(state()).toEqual(before);
+    expect(out()).not.toContain("is deleted");
+  });
+
   it("#187 deletes nothing when the export fails", async () => {
     const a = await add();
     fill(a.id, "row-of-a");
@@ -359,6 +377,17 @@ describe("#187 delete", () => {
     expect(await cli(["delete", String(a.id), "--confirm", String(a.id)])).toBe(1);
     expect(countOf("sessions", a.id)).toBe(1);
     expect(userRow(a.id).active).toBe(1);
+  });
+});
+
+describe("#187 running wrangler", () => {
+  // wrangler's debug log would keep a second copy of everything a query returns.
+  it("#187 turns wrangler's log file off", () => {
+    const spawned = [];
+    const deps = realDeps((file, args, options) => (spawned.push(options), { status: 0, stdout: "[]", stderr: "" }));
+    deps.run("wrangler", ["d1", "execute", "DB"]);
+    expect(spawned[0].env.WRANGLER_WRITE_LOGS).toBe("false");
+    expect(spawned[0].env.PATH).toBe(process.env.PATH);
   });
 });
 
