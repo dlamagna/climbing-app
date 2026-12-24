@@ -209,3 +209,17 @@ describe("#186 a member's feedback waits for the owner", () => {
     expect((await tool(null, "start_daily_review")).text).toContain(TEXT);
   });
 });
+
+describe("#186 the build and copy shown in the app", () => {
+  it("#186 gives every user the deployed commit's time, with no instance id on the shared deployment", async () => {
+    t.env.DEPLOYED_COMMIT_EPOCH = "1930000000";
+    for (const who of [a, b, null]) {
+      expect((await rest(who, "GET", "/about")).body).toEqual({ deployed_epoch: 1930000000, instance: null });
+    }
+  });
+
+  it("#186 gives an added instance its id, and nothing when the build has no commit time", async () => {
+    t.env.INSTANCE_ID = "u2";
+    expect((await rest(null, "GET", "/about")).body).toEqual({ deployed_epoch: null, instance: "u2" });
+  });
+});

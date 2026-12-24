@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchFile, savedToast, send, setToken, toast, useApi } from "../api";
 import { AddCoach } from "../components/addCoach";
+import { type About, aboutLine } from "../about";
 import { refreshCoachSwitch, saveCoachSwitch, useCoachEnabled } from "../coachSwitch";
 import { Card, Chips, Field, PageHeader } from "../components/ui";
 import { ClaudeUses, HomeScreenSteps, HostingNotice } from "../components/onboarding";
@@ -93,6 +94,7 @@ function CoachSwitch({ on }: { on: boolean | undefined }) {
 
 export default function Settings() {
   const coach = useCoachEnabled();
+  const about = aboutLine(useApi<About>("/about").data);
   const { data } = useApi<Record<string, string>>("/profile");
   const [profile, setProfile] = useState<Record<string, string>>({});
   useEffect(() => { if (data) setProfile(data); }, [data]);
@@ -197,6 +199,7 @@ export default function Settings() {
         <HostingNotice />
       </Card>
       <button className="btn danger block" onClick={signOut}>Sign out of this phone</button>
+      {about && <p className="muted small">{about}</p>}
     </div>
   );
 }
