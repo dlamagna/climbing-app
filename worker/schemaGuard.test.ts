@@ -36,6 +36,9 @@ function uniqueKeys(table: string): string[][] {
   return keys;
 }
 
+const hasUserIndex = (table: string) =>
+  all(`PRAGMA index_list("${table}")`).some((i) => all(`PRAGMA index_info("${i.name}")`)[0]?.name === "user_id");
+
 describe("schema guard", () => {
   it("every table has a NOT NULL user_id, except the users table", () => {
     const missing = tables.filter((t) => !WITHOUT_USER.has(t) && !all(`PRAGMA table_info("${t}")`).some((c) => c.name === "user_id" && c.notnull));
@@ -48,6 +51,20 @@ describe("schema guard", () => {
       .flatMap((t) => uniqueKeys(t).filter((k) => !k.includes("user_id")).map((k) => `${t}(${k.join(",")})`))
       .filter((k) => !PARENT_KEYS.has(k));
     expect(bad).toEqual([]);
+  });
+
+  // Rows read are a daily limit all users share: without such an index a read scans every user's rows.
+  it("#192 every table with a user_id has an index or primary key starting with it", () => {
+    expect(tables.filter((t) => !WITHOUT_USER.has(t) && !hasUserIndex(t))).toEqual([]);
+  });
+
+  it("#192 the guard reports a table whose only index does not start with user_id", () => {
+    db.exec("CREATE TABLE throwaway (day TEXT, user_id INTEGER NOT NULL); CREATE INDEX throwaway_day ON throwaway(day, user_id)");
+    try {
+      expect(hasUserIndex("throwaway")).toBe(false);
+    } finally {
+      db.exec("DROP TABLE throwaway");
+    }
   });
 
   it("every table with a user_id is reachable through the scoped handle", () => {

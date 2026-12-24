@@ -384,8 +384,8 @@ export async function overview(db: ScopedDb, today: string, days: number) {
     history(db, from, today),
     getPlan(db, from, addDays(today, Math.max(7, CLIMB_DAYS_AHEAD - 1)), today), // as far as climbing days can be picked (#56)
     all(db, "SELECT date, text FROM coach_notes ORDER BY date DESC, id DESC LIMIT 5"),
-    all(db, "SELECT date, name, value, unit, notes FROM benchmarks ORDER BY date DESC LIMIT 30"),
-    all(db, "SELECT body_part, side, started_on, resolved_on FROM injuries WHERE resolved_on IS NOT NULL ORDER BY resolved_on DESC LIMIT 5"),
+    all(db, "SELECT date, name, value, unit, notes FROM benchmarks ORDER BY date DESC, id DESC LIMIT 30"),
+    all(db, "SELECT body_part, side, started_on, resolved_on FROM injuries WHERE resolved_on IS NOT NULL ORDER BY resolved_on DESC, id LIMIT 5"),
     benchmarkOverview(db, today),
     all<MixSession>(db, "SELECT date, type, duration_min, rpe, outdoor FROM sessions WHERE date BETWEEN ? AND ? ORDER BY id", addDays(today, -27), today),
     weekCheckins(db, today),
