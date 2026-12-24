@@ -114,6 +114,7 @@ async function tool(user, name, args) {
 const users = [owner, member];
 // The same Idempotency-Key from both: each write must be stored, not replayed from the other's.
 for (const user of users) {
+  await api(user, "/coach/enabled", { method: "PUT", body: { enabled: true } }); // the connector writes only when on
   await api(user, "/sessions", {
     method: "POST",
     headers: { "Idempotency-Key": "smoke-session" },
