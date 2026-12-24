@@ -150,6 +150,7 @@ const ATTEMPTS: Attempt[] = [
   ["DELETE /api/benchmarks/:id", () => `/benchmarks/${ids.benchmark}`, undefined, 200],
   ["POST /api/benchmarks", () => "/benchmarks", () => ({ date: D, name: "B test", value: 2 }), 200],
   ["GET /api/setup", () => "/setup", undefined, 200],
+  ["GET /api/about", () => "/about", undefined, 200],
   ["GET /api/profile", () => "/profile", undefined, 200],
   ["PUT /api/profile", () => "/profile", () => ({ name: "B climber" }), 200],
   ["GET /api/export", () => "/export", undefined, 200],
