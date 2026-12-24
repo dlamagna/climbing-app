@@ -47,6 +47,7 @@ Before you push, run what CI runs:
 npm test            # vitest: worker logic, SQL against every migration, app helpers
 npm run build       # typechecks the app and the worker, then builds dist/
 npm run build:demo  # the public demo must keep building
+npm run test:migrations # every migration on a local D1: empty, and with made-up old rows
 npm run test:e2e    # browser tests (e2e/): builds, then runs the app on a local worker with an empty database
 ```
 

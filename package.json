@@ -26,7 +26,8 @@
     "instance:remove": "node scripts/instances.mjs remove",
     "demo": "vite --config vite.demo.config.ts",
     "build:demo": "tsc -p demo/tsconfig.json --noEmit && vite build --config vite.demo.config.ts",
-    "test:e2e": "vite build && playwright test"
+    "test:e2e": "vite build && playwright test",
+    "test:migrations": "node scripts/migration-check/run.mjs"
   },
   "dependencies": {
     "hono": "^5.0.3",
