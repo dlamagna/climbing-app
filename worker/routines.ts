@@ -7,7 +7,7 @@
 
 import type { UserEnv } from "./db";
 import { BadRequest } from "./errors";
-import { isOwnerInstance } from "./instance";
+import { isAppOwner } from "./requestDb";
 import { FIRE_URL, savedTrigger } from "./routineSecrets";
 
 export const ROUTINE_NAMES = ["review", "worker"] as const;
@@ -26,13 +26,13 @@ const lastFired = new Map<string, number>(); // per user and routine
 
 export const isRoutineName = (s: string): s is RoutineName => (ROUTINE_NAMES as readonly string[]).includes(s);
 
-// Worker secrets win (the owner's deployment); otherwise the trigger saved from the app (review only). The issue
-// worker is never available on an added instance, whatever is configured there.
+// The Worker secrets belong to the deployment's owner and win for them; everyone else only has the trigger they
+// saved from the app (review only). The issue worker is the app owner's, never a member's or an added instance's.
 type Config = { url: string; token: string; source: "secrets" | "app" };
 async function config(env: UserEnv, name: RoutineName): Promise<Config | null> {
-  if (name === "worker" && !isOwnerInstance(env)) return null;
-  const url = (env[ROUTINES[name].url] as string | undefined)?.trim();
-  const token = (env[ROUTINES[name].token] as string | undefined)?.trim();
+  if (name === "worker" && !isAppOwner(env)) return null;
+  const url = env.isOwner ? (env[ROUTINES[name].url] as string | undefined)?.trim() : undefined;
+  const token = env.isOwner ? (env[ROUTINES[name].token] as string | undefined)?.trim() : undefined;
   if (url && token && FIRE_URL.test(url)) return { url, token, source: "secrets" };
   if (name !== "review") return null;
   const saved = await savedTrigger(env.db).catch(() => null);
@@ -48,7 +48,7 @@ export const routinesAvailable = async (env: UserEnv): Promise<Record<RoutineNam
 // Where the review's trigger comes from, for the setup form.
 export const reviewSource = async (env: UserEnv): Promise<"secrets" | "app" | null> => {
   const url = (env.COACH_REVIEW_FIRE_URL ?? "").trim();
-  if (url && (env.COACH_REVIEW_FIRE_TOKEN ?? "").trim() && FIRE_URL.test(url)) return "secrets";
+  if (env.isOwner && url && (env.COACH_REVIEW_FIRE_TOKEN ?? "").trim() && FIRE_URL.test(url)) return "secrets";
   return (await config(env, "review")) ? "app" : null;
 };
 

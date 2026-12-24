@@ -1,12 +1,11 @@
 // Isolation of the MCP server (#184): the owner's data is seeded, then a member tries to read, change and delete
 // it through every tool and prompt on /mcp, guessing ids. Made-up data only.
 //
-// Requests have no per-user tokens yet (#185), so the test switches users by replacing requestUserId. Only a test
-// can do that: nothing in a request or in the bindings changes which user the deployed Worker acts for.
+// Each user connects with their own connector token (#185).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as requestDb from "./requestDb";
 import { SCOPED_TABLES } from "./scoped";
-import { MCP_TOKEN, polyfillTimingSafeEqual, testApp, type TestApp } from "./testkit";
+import { MCP_TOKEN, addUser, polyfillTimingSafeEqual, testApp, type TestApp } from "./testkit";
 
 beforeAll(polyfillTimingSafeEqual);
 
@@ -19,6 +18,7 @@ const OWNER_ONLY = ["get_schema", "list_issues", "query", "report_issue", "resol
 
 let t: TestApp;
 let user: number;
+let tokenB: string;
 let ids: Record<"session" | "injury" | "resolved" | "plan" | "question" | "feedback", number>;
 
 const insert = (sql: string) => Number(t.sqlite.prepare(sql).run().lastInsertRowid);
@@ -27,10 +27,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.parse(`${D}T12:00:00Z`));
   t = testApp(GITHUB); // the owner's copy with GitHub on, so there is something to hide
-  t.sqlite.exec(`INSERT INTO users (id) VALUES (${B})`);
+  tokenB = addUser(t.sqlite, B).mcp;
   t.sqlite.exec(`INSERT INTO profile (key, value, user_id) VALUES ('coach_enabled', 'on', ${A}), ('coach_enabled', 'on', ${B})`);
   user = A;
-  vi.spyOn(requestDb, "requestUserId").mockImplementation(() => user);
   seedOwner();
 });
 afterEach(() => {
@@ -63,7 +62,7 @@ function seedOwner() {
 const ownerRows = () =>
   Object.fromEntries(SCOPED_TABLES.map((table) => [table, t.rows(`SELECT * FROM ${table} WHERE user_id = ? ORDER BY rowid`, A)]));
 
-const rpc = async (method: string, params?: unknown) => (await t.send("POST", "/mcp", { body: { jsonrpc: "2.0", id: 1, method, params }, token: MCP_TOKEN })).body;
+const rpc = async (method: string, params?: unknown) => (await t.send("POST", "/mcp", { body: { jsonrpc: "2.0", id: 1, method, params }, token: user === A ? MCP_TOKEN : tokenB })).body;
 async function call(name: string, args: Record<string, unknown> = {}) {
   const body = await rpc("tools/call", { name, arguments: args });
   return {
