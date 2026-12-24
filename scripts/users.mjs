@@ -30,6 +30,9 @@ See docs/instances.md.`;
 
 const DIR = ".users";
 const OWNER_ID = 1;
+// Which instance became which user (scripts/import-instance.mjs, #188). No migration creates it, so it is only
+// there after an import. Never exported.
+const IMPORTS = "_imports";
 // users.token_hash of a deleted user. The row stays, so their id is never given to anyone else; no token hashes
 // to this, so nobody can sign in with it.
 const DELETED = "deleted";
@@ -130,12 +133,15 @@ function context(deps, local) {
   }
 
   // Refuses to export or delete if the database has a table this checkout does not list: it would be left behind.
+  // Returns the tables there are.
   function checkTables() {
     const [rows] = sql("Listing tables", ["SELECT name FROM sqlite_master WHERE type = 'table'"]);
-    const unknown = rows.map((r) => r.name).filter((t) => !/^(sqlite_|d1_|_cf_)/.test(t) && t !== "users" && !USER_TABLES.includes(t));
+    const names = rows.map((r) => r.name);
+    const unknown = names.filter((t) => !/^(sqlite_|d1_|_cf_)/.test(t) && t !== "users" && t !== IMPORTS && !USER_TABLES.includes(t));
     if (unknown.length) {
       throw new Failure(`The database has tables this checkout does not know (${unknown.join(", ")}). Update to the deployed code first.`);
     }
+    return names;
   }
 
   function exportUser(id, format) {
@@ -218,11 +224,14 @@ async function deleteUser(ctx, deps, id, confirmed) {
   deps.log(`Exported user ${id} to ${file}.`);
   const answer = confirmed ?? (await deps.ask(`This deletes every row of user ${id} for good. Type ${id} to go on: `));
   if (answer !== String(id)) throw new Failure(`Not confirmed: nothing was deleted. The export is in ${file}.`);
+  const imported = ctx.checkTables().includes(IMPORTS);
   ctx.sql("Deleting the user", [
     // The row stays, without tokens, so the id is never reused.
     `UPDATE users SET active = 0, token_hash = '${DELETED}', mcp_token_hash = '${DELETED}' WHERE id = ${id} AND id <> ${OWNER_ID} AND is_owner = 0`,
     `DELETE FROM app_feedback WHERE ${feedbackOf(id)}`,
     ...[...USER_TABLES].reverse().map((t) => `DELETE FROM ${t} WHERE user_id = ${id}`),
+    // So that the instance they came from can be imported again.
+    ...(imported ? [`DELETE FROM ${IMPORTS} WHERE user_id = ${id}`] : []),
   ]);
   deps.log(`User ${id} is deleted. The export stays in ${file}; delete it when you no longer need it.`);
 }

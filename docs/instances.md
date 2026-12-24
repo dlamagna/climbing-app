@@ -159,6 +159,11 @@ may have been shared or kept.
 To restore an export into a new database, see Cloudflare's
 [D1 import and export](https://developers.cloudflare.com/d1/best-practices/import-export-data/) page.
 
+## Moving a person into the shared database
+
+[shared-database-cutover.md](shared-database-cutover.md) has the steps. It keeps the instance and its database:
+don't run `instance:remove` for someone you have moved, as it also deletes the feedback they sent from your database.
+
 ## Free-tier limits, shared by all instances
 
 On the Workers Free plan these limits belong to the **account**, so your copy and every instance draw on the

@@ -380,6 +380,38 @@ describe("#187 delete", () => {
   });
 });
 
+// scripts/import-instance.mjs creates _imports on the first import: no migration has it (#188).
+describe("#188 a database that has had an import", () => {
+  const imported = (...ids) => {
+    db.exec("CREATE TABLE _imports (source TEXT PRIMARY KEY, user_id INTEGER NOT NULL, imported_at TEXT)");
+    for (const id of ids) db.prepare("INSERT INTO _imports (source, user_id) VALUES (?, ?)").run(`u${id}`, id);
+  };
+
+  it("#188 exports a user, leaving the import bookkeeping out", async () => {
+    const a = await add();
+    imported(a.id);
+    for (const format of ["json", "sql"]) {
+      expect(await cli(["export", String(a.id), "--format", format])).toBe(0);
+      expect(readExport(`.${format}`)).not.toContain("_imports");
+    }
+    expect(await cli(["export", "1"])).toBe(0);
+  });
+
+  it("#188 deleting a user removes their import record, so the instance can be imported again", async () => {
+    const a = await add();
+    const b = await add();
+    imported(a.id, b.id);
+    expect(await cli(["delete", String(a.id), "--confirm", String(a.id)])).toBe(0);
+    expect(all("SELECT user_id FROM _imports")).toEqual([{ user_id: b.id }]);
+  });
+
+  it("#188 deletes a user where nothing was ever imported, without creating the table", async () => {
+    const a = await add();
+    expect(await cli(["delete", String(a.id), "--confirm", String(a.id)])).toBe(0);
+    expect(all("SELECT name FROM sqlite_master WHERE name = '_imports'")).toEqual([]);
+  });
+});
+
 describe("#187 running wrangler", () => {
   // wrangler's debug log would keep a second copy of everything a query returns.
   it("#187 turns wrangler's log file off", () => {
