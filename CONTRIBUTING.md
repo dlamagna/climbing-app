@@ -52,7 +52,7 @@ npm run test:e2e    # browser tests (e2e/): builds, then runs the app on a local
 ```
 
 Before a release, also run `node scripts/smoke-two-users.mjs`: two users on a local worker, each seeing only
-their own data through the app API and the connector. It needs per-user tokens (#185) and is not part of CI.
+their own data through the app API and the connector. It is not part of CI.
 
 The browser tests need Chromium once: `npx playwright install chromium` (on a fresh Linux machine,
 `npx playwright install --with-deps chromium` also installs the system libraries it needs). The test

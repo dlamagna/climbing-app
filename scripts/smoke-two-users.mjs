@@ -1,6 +1,6 @@
 // Two-user smoke test (#192), to run before a release: `node scripts/smoke-two-users.mjs`. Starts `wrangler dev`
 // with two users, writes different data as each through the app API and the connector, checks each sees only their
-// own, then deactivates one and checks their tokens stop working. Needs per-user tokens (#185).
+// own, then deactivates one and checks their tokens stop working.
 // Never touches Cloudflare: --local on every call, a fresh database and made-up tokens in a temporary directory,
 // and CLOUDFLARE_* variables are removed.
 import { spawn, spawnSync } from "node:child_process";
