@@ -1,6 +1,7 @@
 import { Hono, type Context, type Next } from "hono";
 import {
   type Env,
+  type UserEnv,
   addDays,
   activeInjuries,
   getPlan,
@@ -32,7 +33,7 @@ import { feedbackService, ownerRows, unwrap } from "./sharedFeedback";
 import { isRoutineName, reviewSource, routinesAvailable } from "./routines";
 import { removeTrigger, saveTrigger } from "./routineSecrets";
 import { autoStartStatus, startAfterWrite, startFromApp } from "./autoStart";
-import { buildExport, exportFilename, quoteIdent, toCsv, userTables } from "./export";
+import { buildExport, exportFilename, toCsv, userTables, exportOrder } from "./export";
 import {
   type InjuryUpdate,
   type NewInjury,
@@ -44,6 +45,7 @@ import {
   editInjury,
   parseInjuryEdit,
   insertInjury,
+  requireInjuries,
   parseInjuryReport,
   parseInjuryUpdate,
   parseNewInjury,
@@ -61,8 +63,11 @@ import { deleteTimerSession, insertTimerLog, markSessionWarmup, setTimerSessionR
 import { isRpe } from "./timerSession";
 import { tokenMatches } from "./auth";
 import { isFresh } from "./setup";
+import { lastMigration, requestUserId, tableColumns, userEnv } from "./requestDb";
+import { SCOPED_TABLES } from "./scoped";
 
-type C = Context<{ Bindings: Env }>;
+type App = { Bindings: Env; Variables: { env: UserEnv } };
+type C = Context<App>;
 
 
 function bearer(c: C): string | undefined {
@@ -102,7 +107,7 @@ async function sessionBody(c: C) {
   s.benchmark_writes = badRequestOn(() => sessionBenchmarkWrites(s.benchmarks));
   s.tags = tagsColumn(s.tags); // missing tags clear them on edit, like the other optional fields
   s.outdoor = outdoorColumn(s.outdoor); // missing = indoors (also on edit)
-  s.gym = await resolveGym(c.env.DB, s.gym, s.outdoor === 1); // missing clears it on edit; known spelling reused (#48)
+  s.gym = await resolveGym(c.var.env.db, s.gym, s.outdoor === 1); // missing clears it on edit; known spelling reused (#48)
   return s;
 }
 
@@ -118,17 +123,17 @@ function badRequestOn<T>(f: () => T): T {
 // Results for the plan's expected benchmarks, entered below the session form.
 async function sessionBenchmarks(c: C, s: any, sessionId: number) {
   const writes = s.benchmark_writes;
-  if (writes.save.length || writes.clear.length) await c.env.DB.batch(sessionBenchmarkStmts(c.env.DB, sessionId, s.date, writes));
+  if (writes.save.length || writes.clear.length) await c.var.env.db.batch(sessionBenchmarkStmts(c.var.env.db, sessionId, s.date, writes));
 }
 
 // An injury quick-added from the session log starts on the session's date, linked to it unless link is false.
 async function sessionInjury(c: C, s: any, sessionId: number) {
   if (!s.new_injury) return;
   const key = clientId(c);
-  await insertInjury(c.env.DB, parseNewInjury(s.new_injury), s.date, s.new_injury.link === false ? null : sessionId, key).run();
+  await insertInjury(c.var.env.db, parseNewInjury(s.new_injury), s.date, s.new_injury.link === false ? null : sessionId, key).run();
 }
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<App>();
 
 app.onError((err, c) => {
   if (err instanceof BadRequest) return c.json({ error: err.message }, err.status);
@@ -144,48 +149,54 @@ const afterWrite = (c: C) => {
   if (c.req.method === "GET" || !c.res.ok) return;
   const timerKey = c.req.path.match(TIMER_DONE)?.[1];
   c.executionCtx.waitUntil(
-    startAfterWrite(c.env, new Date(), timerKey ? decodeURIComponent(timerKey) : undefined).catch((e) =>
+    startAfterWrite(c.var.env, new Date(), timerKey ? decodeURIComponent(timerKey) : undefined).catch((e) =>
       console.error("auto start failed", e),
     ),
   );
 };
 
+// Which user a request acts for: set once, after its token is accepted.
+const signIn = (c: C) => c.set("env", userEnv(c.env, requestUserId()));
+
 // MCP: the token can go in the path (claude.ai connectors only take a URL) or as a bearer header.
 app.all("/mcp/:token", async (c) => {
   if (!tokenMatches(c.req.param("token"), c.env.MCP_TOKEN)) return c.text("Unauthorized", 401);
-  c.res = await handleMcp(c.req.raw, c.env);
+  signIn(c);
+  c.res = await handleMcp(c.req.raw, c.var.env);
   afterWrite(c);
   return c.res;
 });
 app.all("/mcp", async (c) => {
   if (!tokenMatches(bearer(c), c.env.MCP_TOKEN)) return c.text("Unauthorized", 401);
-  c.res = await handleMcp(c.req.raw, c.env);
+  signIn(c);
+  c.res = await handleMcp(c.req.raw, c.var.env);
   afterWrite(c);
   return c.res;
 });
 
-const api = new Hono<{ Bindings: Env }>();
+const api = new Hono<App>();
 
 api.use("*", async (c: C, next: Next) => {
   if (!tokenMatches(bearer(c), c.env.APP_TOKEN)) return c.json({ error: "Unauthorized" }, 401);
+  signIn(c);
   await next();
   afterWrite(c);
 });
 
-api.get("/today", async (c) => c.json(await todayView(c.env.DB, dateParam(c, "date"))));
+api.get("/today", async (c) => c.json(await todayView(c.var.env.db, dateParam(c, "date"))));
 
 api.get("/history", async (c) => {
   const to = dateParam(c, "to");
   const from = dateParam(c, "from");
   // only=sessions: just the sessions (the calendar browsing older months needs nothing else).
-  if (c.req.query("only") === "sessions") return c.json({ sessions: await sessionsBetween(c.env.DB, from, to) });
-  const [h, load] = await Promise.all([history(c.env.DB, from, to), loadStats(c.env.DB, to, 8)]);
+  if (c.req.query("only") === "sessions") return c.json({ sessions: await sessionsBetween(c.var.env.db, from, to) });
+  const [h, load] = await Promise.all([history(c.var.env.db, from, to), loadStats(c.var.env.db, to, 8)]);
   return c.json({ ...h, load });
 });
 
 // Weigh-ins from check-ins over a range, oldest first (bodyweight chart on the Benchmarks page).
 api.get("/weights", async (c) => {
-  const { results } = await c.env.DB.prepare(
+  const { results } = await c.var.env.db.prepare(
     "SELECT date, weight_kg FROM checkins WHERE weight_kg IS NOT NULL AND date BETWEEN ? AND ? ORDER BY date",
   )
     .bind(dateParam(c, "from"), dateParam(c, "to"))
@@ -194,7 +205,7 @@ api.get("/weights", async (c) => {
 });
 
 api.get("/checkins/:date", async (c) => {
-  const row = await c.env.DB.prepare("SELECT * FROM checkins WHERE date = ?").bind(dateParam(c, "date")).first();
+  const row = await c.var.env.db.prepare("SELECT * FROM checkins WHERE date = ?").bind(dateParam(c, "date")).first();
   return row ? c.json(row) : c.json({ error: "Check-in not found" }, 404);
 });
 
@@ -210,23 +221,24 @@ api.put("/checkins/:date", async (c) => {
   const updates: InjuryUpdate[] = (body.injuries ?? []).map(parseInjuryUpdate);
   const added: NewInjury[] = (body.new_injuries ?? []).map(parseNewInjury);
   if (to === date) {
-    await upsertCheckin(c.env.DB, date, body);
+    await upsertCheckin(c.var.env.db, date, body);
   } else {
-    const taken = await c.env.DB.prepare("SELECT 1 FROM checkins WHERE date = ?").bind(to).first();
+    const taken = await c.var.env.db.prepare("SELECT 1 FROM checkins WHERE date = ?").bind(to).first();
     if (taken && !body.overwrite) return c.json({ error: "There's already a check-in on that day" }, 409);
-    await moveCheckin(c.env.DB, date, to, body);
+    await moveCheckin(c.var.env.db, date, to, body);
   }
+  await requireInjuries(c.var.env.db, updates.map((u) => u.injury_id));
   const key = clientId(c);
   const stmts = [
-    ...updates.flatMap((u) => injuryUpdateStmts(c.env.DB, to, u)),
-    ...added.map((i, n) => insertInjury(c.env.DB, i, to, null, key && `${key}:${n}`)),
+    ...updates.flatMap((u) => injuryUpdateStmts(c.var.env.db, to, u)),
+    ...added.map((i, n) => insertInjury(c.var.env.db, i, to, null, key && `${key}:${n}`)),
   ];
-  if (stmts.length) await c.env.DB.batch(stmts);
+  if (stmts.length) await c.var.env.db.batch(stmts);
   return c.json({ ok: true });
 });
 
 api.delete("/checkins/:date", async (c) => {
-  await c.env.DB.prepare("DELETE FROM checkins WHERE date = ?").bind(dateParam(c, "date")).run();
+  await c.var.env.db.prepare("DELETE FROM checkins WHERE date = ?").bind(dateParam(c, "date")).run();
   return c.json({ ok: true });
 });
 
@@ -236,7 +248,7 @@ api.post("/sessions", async (c) => {
   const key = clientId(c);
   const rows = s.parts ? splitSession(s, s.parts) : [s];
   const ids: number[] = [];
-  for (const [n, row] of rows.entries()) ids.push(await insertSession(c.env.DB, row, key && (n ? `${key}:part${n}` : key)));
+  for (const [n, row] of rows.entries()) ids.push(await insertSession(c.var.env.db, row, key && (n ? `${key}:part${n}` : key)));
   const id = ids[0];
   await sessionBenchmarks(c, s, id);
   await sessionInjury(c, s, id);
@@ -246,9 +258,9 @@ api.post("/sessions", async (c) => {
 // With the benchmark results entered with it, so editing shows them.
 api.get("/sessions/:id", async (c) => {
   const id = Number(c.req.param("id"));
-  const row = await c.env.DB.prepare("SELECT * FROM sessions WHERE id = ?").bind(id).first();
+  const row = await c.var.env.db.prepare("SELECT * FROM sessions WHERE id = ?").bind(id).first();
   if (!row) return c.json({ error: "Session not found" }, 404);
-  const { results } = await c.env.DB.prepare("SELECT name, value, unit FROM benchmarks WHERE session_id = ? ORDER BY id").bind(id).all();
+  const { results } = await c.var.env.db.prepare("SELECT name, value, unit FROM benchmarks WHERE session_id = ? ORDER BY id").bind(id).all();
   return c.json({ ...row, benchmarks: results });
 });
 
@@ -256,19 +268,19 @@ api.put("/sessions/:id", async (c) => {
   const id = Number(c.req.param("id"));
   const s = await sessionBody(c);
   if (s.parts) throw new BadRequest("parts is only for logging a new session; edit each type's session on its own");
-  if (!(await updateSession(c.env.DB, id, s))) return c.json({ error: "Session not found" }, 404);
+  if (!(await updateSession(c.var.env.db, id, s))) return c.json({ error: "Session not found" }, 404);
   await sessionBenchmarks(c, s, id);
   await sessionInjury(c, s, id);
   return c.json({ ok: true });
 });
 
 // Gyms used so far, most recently used first, for the Log page's picker (#48).
-api.get("/gyms", async (c) => c.json(await knownGyms(c.env.DB)));
+api.get("/gyms", async (c) => c.json(await knownGyms(c.var.env.db)));
 // Outdoor locations used so far, kept apart from gyms (#120).
-api.get("/locations", async (c) => c.json(await knownGyms(c.env.DB, true)));
+api.get("/locations", async (c) => c.json(await knownGyms(c.var.env.db, true)));
 
 api.delete("/sessions/:id", async (c) => {
-  await deleteSession(c.env.DB, Number(c.req.param("id")));
+  await deleteSession(c.var.env.db, Number(c.req.param("id")));
   return c.json({ ok: true });
 });
 
@@ -276,19 +288,19 @@ api.delete("/sessions/:id", async (c) => {
 api.post("/hangs", async (c) => {
   const h = await c.req.json<any>();
   if (!isDate(h.date)) throw new BadRequest("date is required");
-  return c.json(await insertTimerLog(c.env.DB, h, clientId(c)));
+  return c.json(await insertTimerLog(c.var.env.db, h, clientId(c)));
 });
 
 // The session logged with a timer run, addressed by the hang log's Idempotency-Key (works offline).
 api.patch("/hangs/by-key/:key/session", async (c) => {
   const { rpe } = await c.req.json<any>();
   if (!isRpe(rpe)) throw new BadRequest("rpe (1-10) is required");
-  const found = await setTimerSessionRpe(c.env.DB, c.req.param("key"), rpe);
+  const found = await setTimerSessionRpe(c.var.env.db, c.req.param("key"), rpe);
   return found ? c.json({ ok: true }) : c.json({ error: "Session not found" }, 404);
 });
 
 api.delete("/hangs/by-key/:key/session", async (c) => {
-  await deleteTimerSession(c.env.DB, c.req.param("key"));
+  await deleteTimerSession(c.var.env.db, c.req.param("key"));
   return c.json({ ok: true });
 });
 
@@ -300,15 +312,15 @@ api.post("/hangs/by-key/:key/done", (c) => c.json({ ok: true }));
 api.put("/hangs/by-key/:key/warmup", async (c) => {
   const { warmup, duration_min } = await c.req.json<any>();
   if (typeof warmup !== "boolean") throw new BadRequest("warmup must be true or false");
-  const session = await setTimerWarmup(c.env.DB, c.req.param("key"), warmup, duration_min);
+  const session = await setTimerWarmup(c.var.env.db, c.req.param("key"), warmup, duration_min);
   return c.json({ ok: true, session });
 });
 
 // History's "Mark as warm-up" on a hangboard session (#50).
-api.post("/sessions/:id/warmup", async (c) => c.json(await markSessionWarmup(c.env.DB, Number(c.req.param("id")))));
+api.post("/sessions/:id/warmup", async (c) => c.json(await markSessionWarmup(c.var.env.db, Number(c.req.param("id")))));
 
 api.delete("/hangs/:id", async (c) => {
-  await c.env.DB.prepare("DELETE FROM hang_logs WHERE id = ?").bind(Number(c.req.param("id"))).run();
+  await c.var.env.db.prepare("DELETE FROM hang_logs WHERE id = ?").bind(Number(c.req.param("id"))).run();
   return c.json({ ok: true });
 });
 
@@ -316,12 +328,12 @@ const PRESET_FIELDS = ["name", "prep_s", "on_s", "off_s", "reps", "sets", "set_r
 const presetValues = (p: Record<string, unknown>) => PRESET_FIELDS.map((f) => p[f] ?? (f === "sort" ? 0 : null));
 
 api.get("/presets", async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT * FROM timer_presets ORDER BY sort, id").all();
+  const { results } = await c.var.env.db.prepare("SELECT * FROM timer_presets ORDER BY sort, id").all();
   return c.json(results);
 });
 
 api.post("/presets", async (c) => {
-  const row = await c.env.DB.prepare(
+  const row = await c.var.env.db.prepare(
     `INSERT INTO timer_presets (${PRESET_FIELDS.join(", ")}) VALUES (${PRESET_FIELDS.map(() => "?").join(", ")}) RETURNING id`,
   )
     .bind(...presetValues(await c.req.json<any>()))
@@ -330,21 +342,21 @@ api.post("/presets", async (c) => {
 });
 
 api.put("/presets/:id", async (c) => {
-  await c.env.DB.prepare(`UPDATE timer_presets SET ${PRESET_FIELDS.map((f) => `${f} = ?`).join(", ")} WHERE id = ?`)
+  await c.var.env.db.prepare(`UPDATE timer_presets SET ${PRESET_FIELDS.map((f) => `${f} = ?`).join(", ")} WHERE id = ?`)
     .bind(...presetValues(await c.req.json<any>()), Number(c.req.param("id")))
     .run();
   return c.json({ ok: true });
 });
 
 api.delete("/presets/:id", async (c) => {
-  await c.env.DB.prepare("DELETE FROM timer_presets WHERE id = ?").bind(Number(c.req.param("id"))).run();
+  await c.var.env.db.prepare("DELETE FROM timer_presets WHERE id = ?").bind(Number(c.req.param("id"))).run();
   return c.json({ ok: true });
 });
 
 // Session notes not linked to an injury yet, for "Review past notes" on the Injuries screen.
 // The app runs the keyword matcher (src/painWords.ts) on them; nothing is created here.
 api.get("/session-notes", async (c) => {
-  const { results } = await c.env.DB.prepare(
+  const { results } = await c.var.env.db.prepare(
     `SELECT id, date, type, notes FROM sessions
      WHERE notes IS NOT NULL AND TRIM(notes) != ''
        AND id NOT IN (SELECT session_id FROM injuries WHERE session_id IS NOT NULL)
@@ -355,13 +367,13 @@ api.get("/session-notes", async (c) => {
 
 api.get("/injuries", async (c) => {
   const [active, { results: resolved }] = await Promise.all([
-    activeInjuries(c.env.DB),
-    c.env.DB.prepare("SELECT * FROM injuries WHERE resolved_on IS NOT NULL ORDER BY resolved_on DESC LIMIT 20").all(),
+    activeInjuries(c.var.env.db),
+    c.var.env.db.prepare("SELECT * FROM injuries WHERE resolved_on IS NOT NULL ORDER BY resolved_on DESC, id LIMIT 20").all(),
   ]);
   // Healed injuries carry their daily updates too, for the calendar and the edit form.
   for (const inj of resolved as { id: number; updates?: unknown }[]) {
     inj.updates = (
-      await c.env.DB.prepare(
+      await c.var.env.db.prepare(
         "SELECT date, pain, trend, stiffness, red_flags, note FROM injury_updates WHERE injury_id = ? ORDER BY date DESC, id DESC LIMIT 60",
       ).bind(inj.id).all()
     ).results;
@@ -373,44 +385,44 @@ api.get("/injuries", async (c) => {
 // session_id links it to the session it happened in (e.g. added from an old session note).
 // Validation and queries are shared with the MCP tools (worker/injuries.ts).
 api.post("/injuries", async (c) => {
-  return c.json(await reportInjury(c.env.DB, parseInjuryReport(await c.req.json<any>()), clientId(c)));
+  return c.json(await reportInjury(c.var.env.db, parseInjuryReport(await c.req.json<any>()), clientId(c)));
 });
 
 // One update per injury per day: re-rating the same day replaces the earlier one.
 api.post("/injuries/:id/updates", async (c) => {
   const u = await c.req.json<any>();
   const date = checkUpdateDate(u.date);
-  await addInjuryUpdate(c.env.DB, date, parseInjuryUpdate({ ...u, injury_id: Number(c.req.param("id")) }));
+  await addInjuryUpdate(c.var.env.db, date, parseInjuryUpdate({ ...u, injury_id: Number(c.req.param("id")) }));
   return c.json({ ok: true });
 });
 
 // Corrects an injury filed wrongly: area, side, description and both dates (clearing resolved_on reopens it).
 api.put("/injuries/:id", async (c) => {
-  await editInjury(c.env.DB, Number(c.req.param("id")), parseInjuryEdit(await c.req.json<any>()));
+  await editInjury(c.var.env.db, Number(c.req.param("id")), parseInjuryEdit(await c.req.json<any>()));
   return c.json({ ok: true });
 });
 
 api.delete("/injuries/:id", async (c) => {
-  await deleteInjury(c.env.DB, Number(c.req.param("id")));
+  await deleteInjury(c.var.env.db, Number(c.req.param("id")));
   return c.json({ ok: true });
 });
 
 api.delete("/injuries/:id/updates/:date", async (c) => {
-  await deleteInjuryUpdate(c.env.DB, Number(c.req.param("id")), checkUpdateDate(c.req.param("date")));
+  await deleteInjuryUpdate(c.var.env.db, Number(c.req.param("id")), checkUpdateDate(c.req.param("date")));
   return c.json({ ok: true });
 });
 
 // date may be in the past (healed a while ago), but not before the injury started.
 api.post("/injuries/:id/resolve", async (c) => {
   const { date } = await c.req.json<any>();
-  await resolveInjury(c.env.DB, Number(c.req.param("id")), checkUpdateDate(date));
+  await resolveInjury(c.var.env.db, Number(c.req.param("id")), checkUpdateDate(date));
   return c.json({ ok: true });
 });
 
 // Makes a healed injury active again; undo_date also drops that day's "gone" update (undo toast).
 api.post("/injuries/:id/reopen", async (c) => {
   const { undo_date } = await c.req.json<any>();
-  await reopenInjury(c.env.DB, Number(c.req.param("id")), undo_date);
+  await reopenInjury(c.var.env.db, Number(c.req.param("id")), undo_date);
   return c.json({ ok: true });
 });
 
@@ -418,15 +430,15 @@ api.post("/injuries/:id/reopen", async (c) => {
 // app versions that don't send it get today in the profile's timezone.
 api.get("/plan", async (c) => {
   const from = dateParam(c, "from");
-  const today = c.req.query("today") ? dateParam(c, "today") : todayIn((await getProfile(c.env.DB)).timezone);
-  return c.json((await getPlan(c.env.DB, from, c.req.query("to") ?? addDays(from, 27), today)).entries);
+  const today = c.req.query("today") ? dateParam(c, "today") : todayIn((await getProfile(c.var.env.db)).timezone);
+  return c.json((await getPlan(c.var.env.db, from, c.req.query("to") ?? addDays(from, 27), today)).entries);
 });
 
 // One-tap status from Plan / Today; status null goes back to automatic.
 api.put("/plan/:id/status", async (c) => {
   const { status } = await c.req.json<any>();
   if (status !== null && !isPlanStatus(status)) throw new BadRequest(`status must be null or one of ${PLAN_STATUSES}`);
-  const found = await setPlanStatus(c.env.DB, Number(c.req.param("id")), status);
+  const found = await setPlanStatus(c.var.env.db, Number(c.req.param("id")), status);
   return found ? c.json({ ok: true }) : c.json({ error: "Plan entry not found" }, 404);
 });
 
@@ -434,46 +446,46 @@ api.post("/plan", async (c) => {
   const e = await c.req.json<any>();
   if (!isDate(e.date) || !e.title) throw new BadRequest("date and title are required");
   e.expected_benchmarks = badRequestOn(() => parseExpectedBenchmarks(e.expected_benchmarks));
-  await setPlan(c.env.DB, [e], false, { source: "app" });
+  await setPlan(c.var.env.db, [e], false, { source: "app" });
   return c.json({ ok: true });
 });
 
 api.delete("/plan/:id", async (c) => {
-  await c.env.DB.prepare("DELETE FROM plan WHERE id = ?").bind(Number(c.req.param("id"))).run();
+  await c.var.env.db.prepare("DELETE FROM plan WHERE id = ?").bind(Number(c.req.param("id"))).run();
   return c.json({ ok: true });
 });
 
 // The climber's answer to a coach question (#52): { answer } or { skip: true }.
 api.put("/coach/questions/:id", async (c) => {
-  const today = todayIn((await getProfile(c.env.DB)).timezone);
-  return c.json(await answerQuestion(c.env.DB, Number(c.req.param("id")), await c.req.json<any>(), today));
+  const today = todayIn((await getProfile(c.var.env.db)).timezone);
+  return c.json(await answerQuestion(c.var.env.db, Number(c.req.param("id")), await c.req.json<any>(), today));
 });
 
 // Notes to the coach (#65): free text sent from Today; the next daily review reads them.
-api.get("/coach/notes", async (c) => c.json(await listClimberNotes(c.env.DB)));
-api.post("/coach/notes", async (c) => c.json({ id: await addClimberNote(c.env.DB, await c.req.json<any>(), clientId(c)) }));
+api.get("/coach/notes", async (c) => c.json(await listClimberNotes(c.var.env.db)));
+api.post("/coach/notes", async (c) => c.json({ id: await addClimberNote(c.var.env.db, await c.req.json<any>(), clientId(c)) }));
 
 // Coach activity for Settings (#64): last run, when the next one is expected, and past runs. `auto` says
 // whether logged sessions start the review (worker/autoStart.ts) and when the next one is due.
 api.get("/coach/runs", async (c) =>
-  c.json({ ...(await coachActivity(c.env.DB, Number(c.req.query("limit") ?? 30))), auto: await autoStartStatus(c.env) }),
+  c.json({ ...(await coachActivity(c.var.env.db, Number(c.req.query("limit") ?? 30))), auto: await autoStartStatus(c.var.env) }),
 );
 
 // Connecting a Claude account (#148). The status is safe to cache on the phone; the URL contains MCP_TOKEN, so it
 // has its own request that the app never stores.
-const connectorStatus = async (env: Env) => ({
-  enabled: await coachEnabled(env.DB),
-  used: await connectorUsed(env.DB),
+const connectorStatus = async (env: UserEnv) => ({
+  enabled: await coachEnabled(env.db),
+  used: await connectorUsed(env.db),
   automatic: (await routinesAvailable(env)).review,
   triage: isOwnerInstance(env),
 });
-api.get("/coach/connector", async (c) => c.json(await connectorStatus(c.env)));
+api.get("/coach/connector", async (c) => c.json(await connectorStatus(c.var.env)));
 // The "Claude coach" switch in Profile & settings (worker/coachSwitch.ts). App token only: MCP can't change it.
 api.put("/coach/enabled", async (c) => {
   const { enabled } = await c.req.json<any>();
   if (typeof enabled !== "boolean") throw new BadRequest("enabled must be true or false");
-  await setCoachEnabled(c.env.DB, enabled);
-  return c.json(await connectorStatus(c.env));
+  await setCoachEnabled(c.var.env.db, enabled);
+  return c.json(await connectorStatus(c.var.env));
 });
 api.get("/coach/connector/url", (c) => {
   c.header("Cache-Control", "no-store");
@@ -483,133 +495,124 @@ api.get("/coach/connector/url", (c) => {
 // Start the coach review or the issue worker now, from Coach → Coach activity (needs the routine's
 // API trigger secrets; see worker/routines.ts). The same triggers start them after a logged session.
 api.get("/coach/routines", async (c) =>
-  c.json((await coachEnabled(c.env.DB)) ? await routinesAvailable(c.env) : { review: false, worker: false }),
+  c.json((await coachEnabled(c.var.env.db)) ? await routinesAvailable(c.var.env) : { review: false, worker: false }),
 );
 api.post("/coach/routines/:name/run", async (c) => {
   const name = c.req.param("name");
   if (!isRoutineName(name)) throw new NotFound(`No routine "${name}"`);
-  return c.json(await startFromApp(c.env, name));
+  return c.json(await startFromApp(c.var.env, name));
 });
 
 // Automatic reviews set up from the app (worker/routineSecrets.ts): the routine's trigger URL and token are
 // saved in this copy's database. The token is never returned. "source" says where the trigger comes from:
 // worker secrets (the owner's deployment) or the form.
-const routineSetup = async (env: Env) => ({ source: await reviewSource(env), triage: isOwnerInstance(env) });
-api.get("/coach/routine-setup", async (c) => c.json(await routineSetup(c.env)));
+const routineSetup = async (env: UserEnv) => ({ source: await reviewSource(env), triage: isOwnerInstance(env) });
+api.get("/coach/routine-setup", async (c) => c.json(await routineSetup(c.var.env)));
 api.put("/coach/routine-setup", async (c) => {
-  await saveTrigger(c.env.DB, await c.req.json());
-  return c.json(await routineSetup(c.env));
+  await saveTrigger(c.var.env.db, await c.req.json());
+  return c.json(await routineSetup(c.var.env));
 });
 api.delete("/coach/routine-setup", async (c) => {
-  await removeTrigger(c.env.DB);
-  return c.json(await routineSetup(c.env));
+  await removeTrigger(c.var.env.db);
+  return c.json(await routineSetup(c.var.env));
 });
 // The test button starts one review, the same as Run now.
-api.post("/coach/routine-setup/test", async (c) => c.json(await startFromApp(c.env, "review")));
+api.post("/coach/routine-setup/test", async (c) => c.json(await startFromApp(c.var.env, "review")));
 
 // Climbing days picked with Today's "Plan my climbing days" button (#56): { days: [dates], note }.
 api.put("/coach/climbing-days", async (c) => {
-  if (!(await coachEnabled(c.env.DB))) throw new BadRequest(COACH_OFF_MESSAGE); // it creates a coach question
-  const today = todayIn((await getProfile(c.env.DB)).timezone);
-  return c.json(await setClimbingDays(c.env.DB, await c.req.json<any>(), today));
+  if (!(await coachEnabled(c.var.env.db))) throw new BadRequest(COACH_OFF_MESSAGE); // it creates a coach question
+  const today = todayIn((await getProfile(c.var.env.db)).timezone);
+  return c.json(await setClimbingDays(c.var.env.db, await c.req.json<any>(), today));
 });
 
 // App feedback (#52): typed in the app, triaged into GitHub issues by the daily coach review.
 // On an added instance the feedback lives in the owner's database, reached through the FEEDBACK binding (#146).
 api.get("/feedback", async (c) =>
-  c.json(isOwnerInstance(c.env) ? await withIssueStatus(c.env, ownerRows(await listFeedback(c.env.DB))) : unwrap(await feedbackService(c.env).list())),
+  c.json(isOwnerInstance(c.env) ? await withIssueStatus(c.env, ownerRows(await listFeedback(c.var.env.db))) : unwrap(await feedbackService(c.env).list())),
 );
 // Items from other instances waiting for the owner's approval (#147); always 0 on an added instance.
-api.get("/feedback/waiting", async (c) => c.json({ count: isOwnerInstance(c.env) ? await countWaitingFeedback(c.env.DB) : 0 }));
+api.get("/feedback/waiting", async (c) => c.json({ count: isOwnerInstance(c.env) ? await countWaitingFeedback(c.var.env.db) : 0 }));
 // The owner's decision on another instance's item: { decision: "approve" | "reject" | "priority", priority? }.
 api.post("/feedback/:id/review", async (c) => {
   if (!isOwnerInstance(c.env)) throw new Forbidden("Only the app's owner can approve feedback");
-  await reviewFeedback(c.env.DB, Number(c.req.param("id")), await c.req.json<any>());
+  await reviewFeedback(c.var.env.db, Number(c.req.param("id")), await c.req.json<any>());
   return c.json({ ok: true });
 });
 api.post("/feedback", async (c) => {
   const body = await c.req.json<any>();
-  if (isOwnerInstance(c.env)) return c.json({ id: await addFeedback(c.env.DB, body, clientId(c)) });
+  if (isOwnerInstance(c.env)) return c.json({ id: await addFeedback(c.var.env.db, body, clientId(c)) });
   return c.json(unwrap(await feedbackService(c.env).add(body, clientId(c))));
 });
 api.put("/feedback/:id", async (c) => {
   const id = Number(c.req.param("id"));
   const body = await c.req.json<any>();
-  if (isOwnerInstance(c.env)) await editFeedback(c.env.DB, id, body);
+  if (isOwnerInstance(c.env)) await editFeedback(c.var.env.db, id, body);
   else unwrap(await feedbackService(c.env).edit(id, body));
   return c.json({ ok: true });
 });
 api.delete("/feedback/:id", async (c) => {
   const id = Number(c.req.param("id"));
-  if (isOwnerInstance(c.env)) await deleteFeedback(c.env.DB, id);
+  if (isOwnerInstance(c.env)) await deleteFeedback(c.var.env.db, id);
   else unwrap(await feedbackService(c.env).remove(id));
   return c.json({ ok: true });
 });
 
 api.get("/benchmarks", async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT * FROM benchmarks ORDER BY date DESC, id DESC").all();
+  const { results } = await c.var.env.db.prepare("SELECT * FROM benchmarks ORDER BY date DESC, id DESC").all();
   return c.json(results);
 });
 
 api.post("/benchmarks", async (c) => {
   const b = await c.req.json<any>();
   if (!isDate(b.date) || !b.name || b.value === undefined) throw new BadRequest("date, name and value are required");
-  await c.env.DB.prepare("INSERT INTO benchmarks (date, name, value, unit, notes) VALUES (?, ?, ?, ?, ?)")
+  await c.var.env.db.prepare("INSERT INTO benchmarks (date, name, value, unit, notes) VALUES (?, ?, ?, ?, ?)")
     .bind(b.date, b.name, String(b.value), b.unit ?? null, b.notes ?? null)
     .run();
   return c.json({ ok: true });
 });
 
 api.delete("/benchmarks/:id", async (c) => {
-  await c.env.DB.prepare("DELETE FROM benchmarks WHERE id = ?").bind(Number(c.req.param("id"))).run();
+  await c.var.env.db.prepare("DELETE FROM benchmarks WHERE id = ?").bind(Number(c.req.param("id"))).run();
   return c.json({ ok: true });
 });
 
 // The app's welcome steps show only while this is true (worker/setup.ts).
-api.get("/setup", async (c) => c.json({ fresh: await isFresh(c.env.DB) }));
+api.get("/setup", async (c) => c.json({ fresh: await isFresh(c.var.env.db) }));
 
-api.get("/profile", async (c) => c.json(await getProfile(c.env.DB)));
+api.get("/profile", async (c) => c.json(await getProfile(c.var.env.db)));
 
 api.put("/profile", async (c) => {
-  await updateProfile(c.env.DB, await c.req.json<any>());
-  return c.json(await getProfile(c.env.DB));
+  await updateProfile(c.var.env.db, await c.req.json<any>());
+  return c.json(await getProfile(c.var.env.db));
 });
 
 // Backup: every user table as JSON, or ?format=csv&table=<name> for one table.
 api.get("/export", async (c) => {
-  const db = c.env.DB;
+  const db = c.var.env.db;
   const format = c.req.query("format") ?? "json";
   if (format !== "json" && format !== "csv") throw new BadRequest("format must be json or csv");
-  const { results: master } = await db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
-    .all<{ name: string }>();
-  const tables = userTables(master.map((r) => r.name));
+  // Only tables with per-user rows: the handle reaches nothing else.
+  const tables = userTables([...SCOPED_TABLES]);
   const date = todayIn((await getProfile(db)).timezone);
 
   if (format === "csv") {
     const table = c.req.query("table");
     if (!table || !tables.includes(table)) throw new BadRequest(`table must be one of: ${tables.join(", ")}`);
-    const [info, rows] = await db.batch([
-      db.prepare(`PRAGMA table_info(${quoteIdent(table)})`),
-      db.prepare(`SELECT * FROM ${quoteIdent(table)}`),
-    ]);
-    const columns = (info.results as { name: string }[]).map((col) => col.name);
-    return c.body(toCsv(columns, rows.results as Record<string, unknown>[]), 200, {
+    const columns = await tableColumns(c.env, table);
+    const { results } = await db.prepare(`SELECT * FROM ${table} ORDER BY ${exportOrder(table)}`).all();
+    return c.body(toCsv(columns, results), 200, {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${exportFilename(date, "csv", table)}"`,
       "Cache-Control": "no-store",
     });
   }
 
-  const rows = tables.length ? await db.batch(tables.map((t) => db.prepare(`SELECT * FROM ${quoteIdent(t)}`))) : [];
-  // d1_migrations is created by wrangler; a database set up some other way may not have it.
-  const lastMigration = await db
-    .prepare("SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1")
-    .first<string>("name")
-    .catch(() => null);
+  const rows = tables.length ? await db.batch(tables.map((t) => db.prepare(`SELECT * FROM ${t} ORDER BY ${exportOrder(t)}`))) : [];
+  const schemaVersion = await lastMigration(c.env);
   const file = buildExport(
     Object.fromEntries(tables.map((t, i) => [t, rows[i].results as Record<string, unknown>[]])),
-    lastMigration,
+    schemaVersion,
     new Date(),
   );
   return c.body(JSON.stringify(file, null, 2), 200, {

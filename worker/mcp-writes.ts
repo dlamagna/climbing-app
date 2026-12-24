@@ -49,7 +49,7 @@ export const WRITE_TOOLS: Tool[] = [
     run: async (a, env) => {
       const today = await todayFor(env);
       const report = parseInjuryReport({ ...a, started_on: a.started_on ?? today }, today);
-      return { ...(await reportInjury(env.DB, report)), started_on: report.started_on, resolved_on: report.resolved_on };
+      return { ...(await reportInjury(env.db, report)), started_on: report.started_on, resolved_on: report.resolved_on };
     },
   },
   {
@@ -74,7 +74,7 @@ export const WRITE_TOOLS: Tool[] = [
       const today = await todayFor(env);
       const date = checkUpdateDate(a.date ?? today, today);
       const update = parseInjuryUpdate(a);
-      await addInjuryUpdate(env.DB, date, update, true);
+      await addInjuryUpdate(env.db, date, update, true);
       return { saved: { ...update, date } };
     },
   },
@@ -95,12 +95,12 @@ export const WRITE_TOOLS: Tool[] = [
       const id = a.injury_id;
       if (!Number.isInteger(id)) throw new Error("injury_id is required (integer)");
       if (a.resolved_on === null) {
-        await reopenInjury(env.DB, id);
+        await reopenInjury(env.db, id);
         return { injury_id: id, reopened: true };
       }
       const today = await todayFor(env);
       const date = a.resolved_on ?? today;
-      await resolveInjury(env.DB, id, date, today);
+      await resolveInjury(env.db, id, date, today);
       return { injury_id: id, resolved_on: date };
     },
   },
@@ -116,13 +116,13 @@ export const WRITE_TOOLS: Tool[] = [
     annotations: { destructiveHint: true, idempotentHint: true },
     run: async (a, env) => {
       const id = sessionId(a.id);
-      const patch = await checkedSessionPatch(env.DB, id, a);
+      const patch = await checkedSessionPatch(env.db, id, a);
       if (typeof patch.gym === "string") {
         // known spelling (#48), among the gyms or among the locations depending on where the session ends up (#120)
-        const outdoor = patch.outdoor ?? (await env.DB.prepare("SELECT outdoor FROM sessions WHERE id = ?").bind(id).first<{ outdoor: number | null }>())?.outdoor;
-        patch.gym = await resolveGym(env.DB, patch.gym, outdoor === 1);
+        const outdoor = patch.outdoor ?? (await env.db.prepare("SELECT outdoor FROM sessions WHERE id = ?").bind(id).first<{ outdoor: number | null }>())?.outdoor;
+        patch.gym = await resolveGym(env.db, patch.gym, outdoor === 1);
       }
-      const row = await updateSessionFields(env.DB, id, patch);
+      const row = await updateSessionFields(env.db, id, patch);
       if (!row) throw new NotFound(`Session ${id} not found`);
       return row;
     },
@@ -135,7 +135,7 @@ export const WRITE_TOOLS: Tool[] = [
     annotations: { destructiveHint: true, idempotentHint: true },
     run: async (a, env) => {
       const id = sessionId(a.id);
-      const row = await deleteSession(env.DB, id);
+      const row = await deleteSession(env.db, id);
       if (!row) throw new NotFound(`Session ${id} not found`);
       return { deleted: row };
     },

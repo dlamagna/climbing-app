@@ -7,20 +7,21 @@
 // <id> is the newest session at that moment (see loggedWhileOff). It isn't a fact about the climber: getProfile
 // and updateProfile leave it alone, so neither MCP nor a profile save can read it as one or change it.
 
+import type { ScopedDb } from "./scoped";
 import { connectorUsed } from "./connector";
 
 export const COACH_KEY = "coach_enabled";
 export const COACH_OFF_MESSAGE = "Claude coach is turned off in the app";
 
-const savedRow = (db: D1Database) =>
+const savedRow = (db: ScopedDb) =>
   db.prepare("SELECT value FROM profile WHERE key = ?").bind(COACH_KEY).first<{ value: string }>();
 
-export async function coachEnabled(db: D1Database): Promise<boolean> {
+export async function coachEnabled(db: ScopedDb): Promise<boolean> {
   const row = await savedRow(db);
   return row ? row.value.startsWith("on") : connectorUsed(db);
 }
 
-export async function setCoachEnabled(db: D1Database, on: boolean): Promise<void> {
+export async function setCoachEnabled(db: ScopedDb, on: boolean): Promise<void> {
   if ((await coachEnabled(db)) === on) {
     // Nothing changes; only remember that it was chosen.
     await db.prepare("INSERT OR IGNORE INTO profile (key, value) VALUES (?, ?)").bind(COACH_KEY, on ? "on" : "off").run();
@@ -38,7 +39,7 @@ export async function setCoachEnabled(db: D1Database, on: boolean): Promise<void
 
 // Whether a session was already there when the coach was switched on, so it never starts a routine. By id, not
 // time: ids only grow (AUTOINCREMENT) and timestamps are only to the second.
-export async function loggedWhileOff(db: D1Database, sessionId: number): Promise<boolean> {
+export async function loggedWhileOff(db: ScopedDb, sessionId: number): Promise<boolean> {
   const newest = /^on:(\d+)$/.exec((await savedRow(db))?.value ?? "")?.[1];
   return newest !== undefined && sessionId <= Number(newest);
 }

@@ -14,7 +14,7 @@ import {
   trainingChecklist,
 } from "./checklists";
 import { REVIEW_PROMPT_TEXT } from "./coachTopics";
-import { type Env, getPlan } from "./db";
+import { type UserEnv, getPlan } from "./db";
 import { isIsoDate } from "./injury-dates";
 import { type Tool, dateSchema, todayFor } from "./mcp-common";
 import { SESSION_TAGS } from "./tags";
@@ -28,15 +28,15 @@ export interface ChecklistData {
 // Loads what a checklist needs for a date (YYYY-MM-DD, or undefined for today in the climber's timezone).
 export type ChecklistLoader = (date: string | undefined) => Promise<ChecklistData & { date: string }>;
 
-export function d1ChecklistLoader(env: Env): ChecklistLoader {
+export function d1ChecklistLoader(env: UserEnv): ChecklistLoader {
   return async (date) => {
     const today = await todayFor(env);
     const day = date ?? today;
     const [injuries, plan] = await Promise.all([
-      env.DB.prepare("SELECT id, body_part, side FROM injuries WHERE resolved_on IS NULL ORDER BY started_on, id")
+      env.db.prepare("SELECT id, body_part, side FROM injuries WHERE resolved_on IS NULL ORDER BY started_on, id")
         .all<ChecklistInjury>()
         .then((r) => r.results),
-      getPlan(env.DB, day, day, today).then((p) => p.entries as ChecklistPlanEntry[]),
+      getPlan(env.db, day, day, today).then((p) => p.entries as ChecklistPlanEntry[]),
     ]);
     return { date: day, today, injuries, plan };
   };

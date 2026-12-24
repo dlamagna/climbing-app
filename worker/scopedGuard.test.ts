@@ -19,32 +19,12 @@ const blank = (src: string) =>
 const hitsRaw = (src: string) => BRACKET.test(src) || NAMES.test(blank(src));
 
 // Bootstrap and compile-time checks that legitimately name the raw types.
+// requestDb.ts declares the bindings and makes the handle; its other reads are of the schema, not of user rows.
 // users.ts looks users up by token before any handle exists, and works on the users table, which has no user_id.
-const ALLOWED = new Set(["scoped.ts", "scoped.typecheck.ts", "users.ts"]);
+const ALLOWED = new Set(["scoped.ts", "scoped.typecheck.ts", "users.ts", "requestDb.ts"]);
 
-// To be emptied by #183 (REST) and #184 (MCP). Do not add to it.
-const LEGACY = new Set([
-  "autoStart.ts",
-  "checkins.ts",
-  "coach.ts",
-  "coachSwitch.ts",
-  "connector.ts",
-  "db.ts",
-  "feedbackBridge.ts",
-  "index.ts",
-  "injuries.ts",
-  "mcp-coach.ts",
-  "mcp-common.ts",
-  "mcp-prompts.ts",
-  "mcp-writes.ts",
-  "mcp.ts",
-  "routineSecrets.ts",
-  "routines.ts",
-  "sessions.ts",
-  "setup.ts",
-  "sharedFeedback.ts",
-  "timerLog.ts",
-]);
+// To be emptied by #184: mcp.ts still runs the owner's free-form `query` tool on the raw database. Do not add to it.
+const LEGACY = new Set(["mcp.ts"]);
 
 // Comments may mention the names; only code counts.
 const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/.*$/gm, "");
@@ -64,7 +44,7 @@ describe("raw database access (#182)", () => {
   });
 
   it("the guard sees raw access (it is not matching nothing)", () => {
-    expect(touching).toContain("index.ts");
+    expect(touching).toContain("requestDb.ts");
     for (const bad of ["const x = c.env.DB;", "const { DB } = c.env;", 'const x = env["DB"];', "const x = env['DB'];", "const db = env.DB;", "function f(db: D1Database) {}", "const { DB: raw } = env;", "const x = `${c.env.DB}`;", "const q = `a ${env.DB} b`;"]) {
       expect(hitsRaw(code(bad)), bad).toBe(true);
     }

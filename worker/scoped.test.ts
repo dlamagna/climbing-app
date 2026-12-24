@@ -233,3 +233,13 @@ describe("scoped handle: the table list", () => {
     expect(SCOPED_TABLES).not.toContain("users");
   });
 });
+
+describe("cacheKey (#183)", () => {
+  it("is the same for one user of one database across handles, and differs between users and databases", () => {
+    const one = twoUsers();
+    const other = twoUsers();
+    expect(scoped(one.raw, one.idA).cacheKey).toBe(one.a.cacheKey);
+    expect(one.a.cacheKey).not.toBe(one.b.cacheKey);
+    expect(other.a.cacheKey).not.toBe(one.a.cacheKey);
+  });
+});

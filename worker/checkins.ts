@@ -1,6 +1,7 @@
 // Check-in columns and the partial upsert the MCP connector uses (issue #17). The app's full-form save
 // (worker/db.ts) goes through the same builder with every column.
 
+import type { ScopedDb } from "./scoped";
 import { type FieldSpec, isInt, isNumber, isString, oneOf, pickPatch, upsertSql } from "./partial";
 
 export const CHECKIN_FIELDS: Record<string, FieldSpec> = {
@@ -19,10 +20,10 @@ export const CHECKIN_COLUMNS = Object.keys(CHECKIN_FIELDS);
 export const checkinPatch = (args: Record<string, unknown>) => pickPatch(CHECKIN_FIELDS, args, ["date"]);
 
 export const checkinUpsertSql = (date: string, values: Record<string, unknown>) =>
-  upsertSql("checkins", { user_id: 1, date }, CHECKIN_COLUMNS, values, "updated_at");
+  upsertSql("checkins", { date }, CHECKIN_COLUMNS, values, "updated_at", ["user_id", "date"]);
 
 // Creates the day's check-in or changes only the given fields of an existing one. Returns the row.
-export async function upsertCheckinPartial(db: D1Database, date: string, patch: Record<string, unknown>) {
+export async function upsertCheckinPartial(db: ScopedDb, date: string, patch: Record<string, unknown>) {
   const { sql, params } = checkinUpsertSql(date, patch);
   return db.prepare(`${sql} RETURNING *`).bind(...params).first();
 }

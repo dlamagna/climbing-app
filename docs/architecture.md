@@ -127,7 +127,9 @@ and its parts. The goal is to remove the database cap: adding a person should co
   the user's id, so `DEFAULT 1` is never relied on, #208) and refuses, when preparing, anything it cannot prove scoped (comments, comma joins, tables without `user_id`, REPLACE, ...); a differential test runs every statement the worker prepares against two users. `ScopedDb` has
   a private field, so passing a raw `D1Database` is a compile error (`worker/scoped.typecheck.ts` proves it).
   `worker/scopedGuard.test.ts` fails when a file outside the bootstrap touches `D1Database` or `env.DB`, with a
-  shrinking list of files not yet converted. Tests use `twoUsers()` from `worker/testkit.ts`.
+  shrinking list of files not yet converted. Tests use `twoUsers()` from `worker/testkit.ts`. The REST API and the shared
+  modules take the handle (#183): `worker/requestDb.ts` makes it once per request and `env.db` carries it. Every request
+  is still the owner's until #185, and the `query` tool still reads the raw database (#184).
 - A token identifies a user: the lookup by token hash replaces the single `APP_TOKEN` / `MCP_TOKEN` check
   (constant-time compare, inactive users rejected with the same 401 as unknown ones). The owner's existing
   secrets keep working as user 1 (#185).

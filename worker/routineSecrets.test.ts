@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Env } from "./db";
+import { OWNER_ID, type UserEnv, userEnv } from "./requestDb";
 import { isUserTable } from "./export";
 import { resetCooldowns, reviewSource, routinesAvailable, fireRoutine } from "./routines";
 import { parseTrigger, removeTrigger, saveTrigger } from "./routineSecrets";
@@ -26,14 +26,14 @@ function d1(db: DatabaseSync): D1Database {
 const URL_OK = "https://api.anthropic.com/v1/claude_code/routines/trig_saved1/fire";
 const TOKEN = "t".repeat(24); // low entropy on purpose: the secret scanner must not flag it
 let sqlite: DatabaseSync;
-let env: Env;
+let env: UserEnv;
 
 beforeEach(() => {
   resetCooldowns();
   sqlite = new DatabaseSync(":memory:");
   const dir = join(import.meta.dirname, "..", "migrations");
   for (const f of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) sqlite.exec(readFileSync(join(dir, f), "utf8"));
-  env = { DB: d1(sqlite) } as unknown as Env;
+  env = userEnv({ DB: d1(sqlite) } as unknown as UserEnv, OWNER_ID);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -86,7 +86,7 @@ describe("saved trigger", () => {
 
   it("#149 worker secrets win over the saved trigger", async () => {
     await saveTrigger(env.DB, { url: URL_OK, token: TOKEN });
-    const withSecrets = { ...env, COACH_REVIEW_FIRE_URL: URL_OK.replace("saved1", "secret1"), COACH_REVIEW_FIRE_TOKEN: "from-secrets" } as Env;
+    const withSecrets = { ...env, COACH_REVIEW_FIRE_URL: URL_OK.replace("saved1", "secret1"), COACH_REVIEW_FIRE_TOKEN: "from-secrets" } as UserEnv;
     expect(await reviewSource(withSecrets)).toBe("secrets");
     const urls: string[] = [];
     vi.stubGlobal("fetch", async (url: string) => (urls.push(url), new Response("{}")));
@@ -111,7 +111,7 @@ describe("saved trigger", () => {
       INSTANCE_ID: "u2",
       ISSUE_WORKER_FIRE_URL: URL_OK.replace("saved1", "worker1"),
       ISSUE_WORKER_FIRE_TOKEN: "t",
-    } as Env;
+    } as UserEnv;
     await saveTrigger(instance.DB, { url: URL_OK, token: TOKEN });
     expect(await routinesAvailable(instance)).toEqual({ review: true, worker: false });
     await expect(fireRoutine(instance, "worker")).rejects.toThrow(/isn't set up/);

@@ -30,7 +30,7 @@ export const COACH_TOOLS: Tool[] = [
       "First call of the scheduled daily coach review (also fine to call by hand). Returns checked_at, the last run, review_needed with reasons, what was written since the last run (sessions logged or edited, new injuries, injury updates, profile keys changed, plan entries added by hand, answered and skipped questions, app feedback not handled yet (only where this server handles it), check-in and benchmark counts), planned_days_ahead, climbing_days (the climber's latest pick of climbing days, as dates), open questions, and the review instructions to follow.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
-    run: async (_a, env) => startReview(env.DB, await todayFor(env), { triage: isOwnerInstance(env) }),
+    run: async (_a, env) => startReview(env.db, await todayFor(env), { triage: isOwnerInstance(env) }),
   },
   {
     name: "ask_question",
@@ -49,7 +49,7 @@ export const COACH_TOOLS: Tool[] = [
     },
     run: async (a, env) => {
       const today = await todayFor(env);
-      return askQuestion(env.DB, parseQuestion(a, today), today);
+      return askQuestion(env.db, parseQuestion(a, today), today);
     },
   },
   {
@@ -62,7 +62,7 @@ export const COACH_TOOLS: Tool[] = [
       required: ["ids"],
     },
     annotations: { idempotentHint: true },
-    run: async (a, env) => closeQuestions(env.DB, a.ids),
+    run: async (a, env) => closeQuestions(env.db, a.ids),
   },
   {
     name: "resolve_feedback",
@@ -81,7 +81,7 @@ export const COACH_TOOLS: Tool[] = [
       required: ["id", "status"],
     },
     annotations: { idempotentHint: true },
-    run: async (a, env) => resolveFeedback(env.DB, a.id, parseResolution(a)),
+    run: async (a, env) => resolveFeedback(env.db, a.id, parseResolution(a)),
   },
   {
     name: "record_coach_run",
@@ -99,7 +99,7 @@ export const COACH_TOOLS: Tool[] = [
     },
     run: async (a, env) => {
       const run = parseRun(a, nowStamp());
-      return { id: await recordRun(env.DB, run), ...run };
+      return { id: await recordRun(env.db, run), ...run };
     },
   },
 ];

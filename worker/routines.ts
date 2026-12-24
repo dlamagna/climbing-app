@@ -5,7 +5,7 @@
 // (worker/routineSecrets.ts). A token can only start its own routine.
 // See https://platform.claude.com/docs/en/api/claude-code/routines-fire
 
-import type { Env } from "./db";
+import type { UserEnv } from "./db";
 import { BadRequest } from "./errors";
 import { isOwnerInstance } from "./instance";
 import { FIRE_URL, savedTrigger } from "./routineSecrets";
@@ -13,7 +13,7 @@ import { FIRE_URL, savedTrigger } from "./routineSecrets";
 export const ROUTINE_NAMES = ["review", "worker"] as const;
 export type RoutineName = (typeof ROUTINE_NAMES)[number];
 
-const ROUTINES: Record<RoutineName, { label: string; url: keyof Env; token: keyof Env }> = {
+const ROUTINES: Record<RoutineName, { label: string; url: keyof UserEnv; token: keyof UserEnv }> = {
   review: { label: "coach review", url: "COACH_REVIEW_FIRE_URL", token: "COACH_REVIEW_FIRE_TOKEN" },
   worker: { label: "issue worker", url: "ISSUE_WORKER_FIRE_URL", token: "ISSUE_WORKER_FIRE_TOKEN" },
 };
@@ -22,31 +22,31 @@ const ROUTINES: Record<RoutineName, { label: string; url: keyof Env; token: keyo
 // Each tap starts a new session (the endpoint has no idempotency key), so a second tap within a minute
 // is refused. Best effort: the memory is per worker instance.
 export const COOLDOWN_MS = 60_000;
-const lastFired = new Map<RoutineName, number>();
+const lastFired = new Map<string, number>(); // per user and routine
 
 export const isRoutineName = (s: string): s is RoutineName => (ROUTINE_NAMES as readonly string[]).includes(s);
 
 // Worker secrets win (the owner's deployment); otherwise the trigger saved from the app (review only). The issue
 // worker is never available on an added instance, whatever is configured there.
 type Config = { url: string; token: string; source: "secrets" | "app" };
-async function config(env: Env, name: RoutineName): Promise<Config | null> {
+async function config(env: UserEnv, name: RoutineName): Promise<Config | null> {
   if (name === "worker" && !isOwnerInstance(env)) return null;
   const url = (env[ROUTINES[name].url] as string | undefined)?.trim();
   const token = (env[ROUTINES[name].token] as string | undefined)?.trim();
   if (url && token && FIRE_URL.test(url)) return { url, token, source: "secrets" };
-  if (name !== "review" || !env.DB) return null;
-  const saved = await savedTrigger(env.DB).catch(() => null);
+  if (name !== "review") return null;
+  const saved = await savedTrigger(env.db).catch(() => null);
   return saved && FIRE_URL.test(saved.url) ? { ...saved, source: "app" } : null;
 }
 
 // Which routines can be run from the app.
-export const routinesAvailable = async (env: Env): Promise<Record<RoutineName, boolean>> => ({
+export const routinesAvailable = async (env: UserEnv): Promise<Record<RoutineName, boolean>> => ({
   review: (await config(env, "review")) !== null,
   worker: (await config(env, "worker")) !== null,
 });
 
 // Where the review's trigger comes from, for the setup form.
-export const reviewSource = async (env: Env): Promise<"secrets" | "app" | null> => {
+export const reviewSource = async (env: UserEnv): Promise<"secrets" | "app" | null> => {
   const url = (env.COACH_REVIEW_FIRE_URL ?? "").trim();
   if (url && (env.COACH_REVIEW_FIRE_TOKEN ?? "").trim() && FIRE_URL.test(url)) return "secrets";
   return (await config(env, "review")) ? "app" : null;
@@ -55,7 +55,7 @@ export const reviewSource = async (env: Env): Promise<"secrets" | "app" | null> 
 export const APP_START_TEXT = "Started from the app (Coach → Coach activity).";
 
 export async function fireRoutine(
-  env: Env,
+  env: UserEnv,
   name: RoutineName,
   now = Date.now(),
   text = APP_START_TEXT,
@@ -63,9 +63,10 @@ export async function fireRoutine(
   const { label } = ROUTINES[name];
   const cfg = await config(env, name);
   if (!cfg) throw new BadRequest(`The ${label} isn't set up to run from the app (set it up under Coach, or see the README).`);
-  const last = lastFired.get(name);
+  const cooldown = `${env.db.userId}:${name}`;
+  const last = lastFired.get(cooldown);
   if (last !== undefined && now - last < COOLDOWN_MS) throw new BadRequest(`The ${label} was started less than a minute ago.`);
-  lastFired.set(name, now);
+  lastFired.set(cooldown, now);
 
   let res: Response;
   try {
@@ -81,11 +82,11 @@ export async function fireRoutine(
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
-    lastFired.delete(name);
+    lastFired.delete(cooldown);
     throw new BadRequest(`Couldn't reach Claude to start the ${label}. Try again in a moment.`);
   }
   if (!res.ok) {
-    lastFired.delete(name);
+    lastFired.delete(cooldown);
     throw new BadRequest(fireError(res.status, label, cfg.source));
   }
   const data = (await res.json().catch(() => ({}))) as { claude_code_session_url?: string };

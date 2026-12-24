@@ -3,6 +3,7 @@
 // props in its binding's configuration (scripts/instances.mjs), not by anything the app sent.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Env } from "./db";
+import { OWNER_ID, userEnv } from "./requestDb";
 import { withIssueStatus } from "./github";
 import {
   type BridgeResult,
@@ -17,18 +18,20 @@ import {
 } from "./sharedFeedback";
 
 const source = (props: unknown): FeedbackSource => parseSource(props);
+// Every instance's feedback is kept in the owner's rows.
+const owner = (env: Env) => userEnv(env, OWNER_ID).db;
 
 export class FeedbackBridge extends WorkerEntrypoint<Env> {
   list(): Promise<BridgeResult<SharedFeedbackRow[]>> {
-    return guarded(async () => withIssueStatus(this.env, await bridgeList(this.env.DB, source(this.ctx.props))));
+    return guarded(async () => withIssueStatus(this.env, await bridgeList(owner(this.env), source(this.ctx.props))));
   }
   add(body: unknown, key: string | null): Promise<BridgeResult<{ id: number }>> {
-    return guarded(() => bridgeAdd(this.env.DB, source(this.ctx.props), body, key));
+    return guarded(() => bridgeAdd(owner(this.env), source(this.ctx.props), body, key));
   }
   edit(id: number, body: unknown): Promise<BridgeResult<null>> {
-    return guarded(async () => (await bridgeEdit(this.env.DB, source(this.ctx.props), id, body), null));
+    return guarded(async () => (await bridgeEdit(owner(this.env), source(this.ctx.props), id, body), null));
   }
   remove(id: number): Promise<BridgeResult<null>> {
-    return guarded(async () => (await bridgeRemove(this.env.DB, source(this.ctx.props), id), null));
+    return guarded(async () => (await bridgeRemove(owner(this.env), source(this.ctx.props), id), null));
   }
 }

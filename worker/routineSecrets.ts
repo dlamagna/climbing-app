@@ -2,6 +2,7 @@
 // that have no worker secrets. The token is a secret: it lives in _routine_secrets, a table that the data export,
 // get_schema and the connector's query tool leave out, and no API response ever returns it.
 
+import type { ScopedDb } from "./scoped";
 import { COACH_OFF_MESSAGE, coachEnabled } from "./coachSwitch";
 import { BadRequest } from "./errors";
 
@@ -10,7 +11,7 @@ export { FIRE_URL };
 
 const MAX_TOKEN = 500;
 
-export async function savedTrigger(db: D1Database): Promise<{ url: string; token: string } | null> {
+export async function savedTrigger(db: ScopedDb): Promise<{ url: string; token: string } | null> {
   const row = await db.prepare("SELECT url, token FROM _routine_secrets WHERE routine = 'review'").first<{ url: string; token: string }>();
   return row ?? null;
 }
@@ -27,7 +28,7 @@ export function parseTrigger(body: unknown): { url: string; token: string } {
   return { url, token };
 }
 
-export async function saveTrigger(db: D1Database, body: unknown): Promise<void> {
+export async function saveTrigger(db: ScopedDb, body: unknown): Promise<void> {
   if (!(await coachEnabled(db))) throw new BadRequest(COACH_OFF_MESSAGE);
   const { url, token } = parseTrigger(body);
   await db
@@ -39,4 +40,4 @@ export async function saveTrigger(db: D1Database, body: unknown): Promise<void> 
     .run();
 }
 
-export const removeTrigger = (db: D1Database) => db.prepare("DELETE FROM _routine_secrets WHERE routine = 'review'").run();
+export const removeTrigger = (db: ScopedDb) => db.prepare("DELETE FROM _routine_secrets WHERE routine = 'review'").run();
