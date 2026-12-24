@@ -266,6 +266,19 @@ describe("#188 refusals", () => {
     expect(out()).toMatch(/already holds/i);
   });
 
+  it("#188 imports a second person after the first", () => {
+    const { db } = imported();
+    const second = migratedSqlite();
+    fill(second, 1, 4);
+    expect(plan({ instance: second, shared: db, id: "u3", name: "second.sql" }).code).toBe(0);
+    applyImport(db, readFileSync(file("second.sql"), "utf8"));
+    expect(rows(db, "SELECT source, user_id FROM _imports ORDER BY user_id")).toEqual([
+      { source: "u2", user_id: 3 },
+      { source: "u3", user_id: 4 },
+    ]);
+    expect(rows(db, "SELECT COUNT(*) AS n FROM sessions WHERE user_id = 4")).toEqual([{ n: 2 }]);
+  });
+
   it.each([
     ["an instance id that is not u<number>", { id: "u2'; DROP TABLE users; --" }, /instance id/i],
     ["an export holding several users", { instance: sharedDb() }, /one user/i],
