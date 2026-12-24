@@ -124,13 +124,18 @@ const restoredRows = (db) => JSON.stringify(tablesOf(db).map((t) => [t, rowsOf(d
 if (restoredRows(rehearsal) !== restoredRows(empty)) fail("the restored copy differs from the original");
 const everything = () => JSON.stringify(tablesOf(rehearsal).map((t) => [t, rowsOf(rehearsal, t)]));
 const restored = everything();
+const exported = () => readFileSync(rehearsal.export("state.sql"), "utf8");
+const untouched = exported();
 
 // A check that fails at the very end must undo everything before it.
 const broken = join(work, "broken.sql");
 const good = readFileSync(importFile, "utf8");
 writeFileSync(broken, good.replace("DROP TABLE _import_offsets;", "INSERT INTO _import_checks (ok) VALUES (0);\nDROP TABLE _import_offsets;"));
+if (readFileSync(broken, "utf8") === good) fail("the failing check was not added");
 if (rehearsal.tryFile(broken)) fail("an import with a failing check was accepted");
 if (everything() !== restored) fail("a failed import left something behind");
+// The runbook's comparison: two exports of an unchanged database are the same file.
+if (exported() !== untouched) fail("the export changed after a failed import");
 
 rehearsal.file(importFile);
 if (rehearsal.query("PRAGMA foreign_key_check").length) fail("broken foreign keys after the import");

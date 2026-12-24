@@ -315,6 +315,11 @@ describe("#211 verify", () => {
     ["a lost row", "DELETE FROM coach_notes WHERE user_id = 3", /coach_notes/],
     ["a link moved to another row", "UPDATE injuries SET session_id = (SELECT MAX(id) FROM sessions WHERE user_id = 3) WHERE user_id = 3", /injuries/],
     ["another user's row changed", "UPDATE coach_notes SET text = 'changed' WHERE user_id = 1", /other users/i],
+    // A database that did not roll a failed file back would keep these.
+    ...["_import_checks", "_import_offsets", "_import_before"].map((t) => [`a leftover ${t} table`, `CREATE TABLE ${t} (x)`, new RegExp(t)]),
+    ["another user deactivated", "UPDATE users SET active = 0 WHERE id = 2", /other users.*users/i],
+    ["another user's token changed", "UPDATE users SET token_hash = 'made-up' WHERE id = 1", /other users.*users/i],
+    ["the imported user deactivated", "UPDATE users SET active = 0 WHERE id = 3", /active/i],
   ])("#211 fails on %s", (_, sql, message) => {
     const { db, instance, shared } = imported();
     lines = [];

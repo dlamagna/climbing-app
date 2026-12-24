@@ -268,18 +268,23 @@ function readShared(text) {
 
 // Compares the instance with the user it became.
 function verify(source, shared, instance, before) {
+  // The import drops its helper tables last, so one still there means a failed file was not rolled back.
+  const left = all(shared, "SELECT name FROM sqlite_master WHERE name IN ('_import_checks', '_import_offsets', '_import_before')").map((r) => r.name);
+  if (left.length) throw new Failure(`Verification failed: the import left ${left.join(", ")} behind, so it did not run as one transaction.`);
   const user = importedUser(shared, instance);
   if (user === undefined) throw new Failure(`${instance} is not in the shared database.`);
   const expected = canonical(source, 1);
   const actual = canonical(shared, user);
   const differs = Object.keys(expected).filter((t) => JSON.stringify(expected[t]) !== JSON.stringify(actual[t]));
   if (differs.length) throw new Failure(`Verification failed: ${differs.join(", ")} differ from the instance export.`);
+  if (one(shared, "SELECT active FROM users WHERE id = ?", user)?.active !== 1) throw new Failure("Verification failed: the imported user is not active.");
   if (one(shared, "SELECT is_owner FROM users WHERE id = ?", user)?.is_owner !== 0 || one(shared, "SELECT COUNT(*) AS n FROM users WHERE is_owner = 1").n !== 1) {
     throw new Failure("Verification failed: the shared database must have one owner, and the imported user must not be it.");
   }
   if (before) {
-    const changed = userTables(before).filter((t) => {
-      const rows = (db) => JSON.stringify(all(db, `SELECT * FROM "${t}" WHERE user_id != ? ORDER BY rowid`, user));
+    const changed = [...userTables(before), "users"].filter((t) => {
+      const owner = t === "users" ? "id" : "user_id";
+      const rows = (db) => JSON.stringify(all(db, `SELECT * FROM "${t}" WHERE ${owner} != ? ORDER BY rowid`, user));
       return rows(before) !== rows(shared);
     });
     if (changed.length) {

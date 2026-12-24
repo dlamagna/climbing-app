@@ -115,10 +115,30 @@ node scripts/import-instance.mjs verify --instance u2 --export <instance.sql> \
 It must end with `Verified`, with the same counts, load and checksum as step 3.
 
 **Before the first real import**, also rehearse once on a scratch database in Cloudflare (it counts towards your
-database allowance), because a remote import takes another path than a local one. Create it with
-`npx wrangler d1 create climbing-rehearsal`, put its name and id in a scratch `wrangler.json` like the one above,
-and run the same commands with `--remote`. Then run the import file a second time: it must fail, and a new export
-must still pass `verify` with `--before`.
+database allowance), because a remote import takes another path than a local one, and nothing else here shows that
+a remote file that fails is rolled back:
+
+```sh
+mkdir -p .instances/rehearsal-remote && cd .instances/rehearsal-remote
+npx wrangler d1 create climbing-rehearsal --update-config=false
+```
+
+Write a `wrangler.json` there like the one above, with that name and the printed id. Restore the copy with the
+schema and data commands above, using `--remote`. Then run a copy of the import file whose last check fails, and
+compare an export from before with one from after:
+
+```sh
+awk '/^DROP TABLE _import_offsets;$/ { print "INSERT INTO _import_checks (ok) VALUES (0);" } { print }' \
+  ../import-u2.sql > ../import-u2-broken.sql
+npx wrangler d1 export DB --remote --config wrangler.json --output ../exports/scratch-before.sql
+npx wrangler d1 execute DB --remote --config wrangler.json --file ../import-u2-broken.sql    # must fail
+npx wrangler d1 export DB --remote --config wrangler.json --output ../exports/scratch-unchanged.sql
+diff ../exports/scratch-before.sql ../exports/scratch-unchanged.sql && echo unchanged
+```
+
+Unless it prints `unchanged`, stop: don't import into the shared database. Otherwise run the good import file,
+export, and run `verify` with `--before .instances/exports/shared-before.sql` as above. Run the good file a second
+time: it must fail, and a new export must still pass `verify`.
 
 ### 5. Import
 
@@ -129,8 +149,17 @@ npx wrangler d1 time-travel info climbing
 npx wrangler d1 execute DB --remote --file .instances/import-u2.sql
 ```
 
-The database is unavailable to everyone while the file runs. If it fails, nothing was changed: fix the cause and
-start again from step 2.
+The database is unavailable to everyone while the file runs. If it fails, don't assume nothing changed: export
+again and build a new import file from that export.
+
+```sh
+npx wrangler d1 export DB --remote --output .instances/exports/shared-failed.sql
+node scripts/import-instance.mjs plan --instance u2 --export <instance.sql> \
+  --shared .instances/exports/shared-failed.sql --out .instances/import-u2-check.sql
+```
+
+If `plan` passes, nothing of the import is there: fix the cause and start again from step 2. If it refuses, restore
+the bookmark you just noted (step 6).
 
 ### 6. Verify
 
@@ -142,7 +171,15 @@ node scripts/import-instance.mjs verify --instance u2 --export <instance.sql> \
 
 It compares every row of theirs with the instance export, and everyone else's with the export from before. If
 someone else logged in between, it says which tables changed; check that this is the reason. If their rows differ,
-don't send the link: restore the bookmark from step 5 (this rolls back everyone), or delete the new user.
+don't send the link: restore the bookmark from step 5.
+
+```sh
+npx wrangler d1 time-travel restore climbing --bookmark=<bookmark from step 5>
+```
+
+A restore rolls back **everyone**: whatever anybody logged after the bookmark is lost, and after step 7 that
+includes the moved person's new entries. Deleting only the new user needs #187's delete command; until it exists,
+the restore is the only way.
 
 `verify` prints the user id. It only works until they start using the new app.
 
