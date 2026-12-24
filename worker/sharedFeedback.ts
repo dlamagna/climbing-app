@@ -29,6 +29,9 @@ export interface FeedbackService {
 export const BRIDGE_OPERATIONS = ["list", "add", "edit", "remove"] as const;
 
 const MAX_KEY = 100;
+// Items one sender (a member or an added instance) can have waiting for approval (#187). The owner's list shows
+// every waiting item first, so without a cap one sender could flood it.
+export const MAX_WAITING = 10;
 
 export function parseSource(props: unknown): FeedbackSource {
   const p = (props ?? {}) as Record<string, unknown>;
@@ -75,15 +78,30 @@ export async function bridgeAdd(db: ScopedDb, src: FeedbackSource, body: unknown
   const priority = parseFeedbackPriority(body);
   if (key !== null && (typeof key !== "string" || key.length > MAX_KEY)) throw new BadRequest("Invalid idempotency key");
   const clientId = `${src.instance}:${key ?? crypto.randomUUID()}`;
+  // Counted in the insert itself, so two requests at once cannot both take the last place.
   const row = await db
     .prepare(
-      `INSERT INTO app_feedback (text, priority, client_id, status, source_instance, source_name) VALUES (?, ?, ?, '${WAITING_APPROVAL}', ?, ?)
+      `INSERT INTO app_feedback (text, priority, client_id, status, source_instance, source_name)
+       SELECT ?, ?, ?, '${WAITING_APPROVAL}', ?, ?
+       WHERE (SELECT COUNT(*) FROM app_feedback WHERE source_instance = ? AND status = '${WAITING_APPROVAL}') < ${MAX_WAITING}
        ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id`,
     )
-    .bind(text, priority, clientId, src.instance, src.name)
+    .bind(text, priority, clientId, src.instance, src.name, src.instance)
     .first<{ id: number }>();
   if (row) return { id: row.id };
-  return (await db.prepare("SELECT id FROM app_feedback WHERE client_id = ?").bind(clientId).first<{ id: number }>())!;
+  // A replay of something already stored, or the cap.
+  const first = await db.prepare("SELECT id FROM app_feedback WHERE client_id = ?").bind(clientId).first<{ id: number }>();
+  if (first) return first;
+  throw new BadRequest(`You have ${MAX_WAITING} feedback items waiting for approval. Delete one, or wait until they have been reviewed.`);
+}
+
+/** Every item a member sent, all columns, for their export: it is stored in the owner's rows (#187). */
+export async function memberFeedbackRows(owner: ScopedDb, userId: number): Promise<Record<string, unknown>[]> {
+  const { results } = await owner
+    .prepare("SELECT * FROM app_feedback WHERE source_instance = ? ORDER BY id")
+    .bind(memberSource(userId).instance)
+    .all();
+  return results;
 }
 
 // An instance edits or deletes only its own items, and only while they wait for approval.

@@ -28,7 +28,7 @@ import { COACH_OFF_MESSAGE, coachEnabled, setCoachEnabled } from "./coachSwitch"
 import { connectorUrl, connectorUsed } from "./connector";
 import { BadRequest, Forbidden, NotFound } from "./errors";
 import { withIssueStatus } from "./github";
-import { feedbackService, memberFeedback, ownerRows, unwrap } from "./sharedFeedback";
+import { feedbackService, memberFeedback, memberFeedbackRows, ownerRows, unwrap } from "./sharedFeedback";
 import { isRoutineName, reviewSource, routinesAvailable } from "./routines";
 import { removeTrigger, saveTrigger } from "./routineSecrets";
 import { autoStartStatus, startAfterWrite, startFromApp } from "./autoStart";
@@ -610,13 +610,17 @@ api.get("/export", async (c) => {
   // Only tables with per-user rows: the handle reaches nothing else.
   const tables = userTables([...SCOPED_TABLES]);
   const date = todayIn((await getProfile(db)).timezone);
+  // A member's feedback is kept in the owner's rows (#187), so their own table does not hold it.
+  const isMember = !isAppOwner(c.var.env) && !c.env.INSTANCE_ID;
+  const ownRows = async (table: string, rows: Record<string, unknown>[]) =>
+    isMember && table === "app_feedback" ? [...rows, ...(await memberFeedbackRows(ownerDb(c.var.env), db.userId))] : rows;
 
   if (format === "csv") {
     const table = c.req.query("table");
     if (!table || !tables.includes(table)) throw new BadRequest(`table must be one of: ${tables.join(", ")}`);
     const columns = await tableColumns(c.env, table);
     const { results } = await db.prepare(`SELECT * FROM ${table} ORDER BY ${exportOrder(table)}`).all();
-    return c.body(toCsv(columns, results), 200, {
+    return c.body(toCsv(columns, await ownRows(table, results)), 200, {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${exportFilename(date, "csv", table)}"`,
       "Cache-Control": "no-store",
@@ -626,7 +630,7 @@ api.get("/export", async (c) => {
   const rows = tables.length ? await db.batch(tables.map((t) => db.prepare(`SELECT * FROM ${t} ORDER BY ${exportOrder(t)}`))) : [];
   const schemaVersion = await lastMigration(c.env);
   const file = buildExport(
-    Object.fromEntries(tables.map((t, i) => [t, rows[i].results as Record<string, unknown>[]])),
+    Object.fromEntries(await Promise.all(tables.map(async (t, i) => [t, await ownRows(t, rows[i].results as Record<string, unknown>[])]))),
     schemaVersion,
     new Date(),
   );

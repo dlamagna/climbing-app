@@ -4,6 +4,7 @@ dist
 .dev.vars
 .tokens
 .instances/
+.users/
 .claude/worktrees/
 dist-demo
 e2e/.state

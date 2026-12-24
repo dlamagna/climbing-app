@@ -104,6 +104,10 @@ So:
   data is carried over.
 - Document every new column in `worker/schema-docs.ts`. `worker/schema-docs.test.ts` fails if one is missing,
   and Claude reads these docs through `get_schema`.
+- A migration that adds default rows (such as timer presets) adds them for every user, naming `user_id`, and
+  checks for existing rows per user. The presets a new user starts with are in `scripts/default-presets.json`.
+- A new table with a `user_id` also goes in `USER_TABLES` in `scripts/users.mjs`, so that export and deletion
+  cover it.
 - D1 strips SQL comments when applying, so comments in migration files are for developers only.
 
 PRs that touch `migrations/` are always merged by hand by the maintainer.

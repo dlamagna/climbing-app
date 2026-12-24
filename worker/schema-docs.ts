@@ -178,8 +178,9 @@ export const COLUMN_DOCS: Record<string, Record<string, string>> = {
     handled_at: "when Claude resolved it (UTC timestamp)",
     client_id: CLIENT_ID,
     created_at: CREATED_AT,
-    source_instance: "NULL = typed in this app; else the id of the instance it was sent from (e.g. u2), set by configuration",
-    source_name: "display name of that instance; NULL for this app's own items",
+    source_instance:
+      "NULL = the owner's own; else who sent it, set by the server: an added instance's id (e.g. u2), or 'user:N' for member N of the shared database, whose items are stored in the owner's rows (user_id 1) and belong in that member's export and deletion",
+    source_name: "display name of that sender ('Member N' for user:N); NULL for the owner's own items",
   },
   climber_notes: {
     id: "row id",
@@ -312,7 +313,7 @@ for (const t of [
 COLUMN_DOCS.users = {
   id: "user id (1 = the owner)",
   created_at: CREATED_AT,
-  token_hash: "SHA-256 of the user's app token; NULL = none (the owner can use the APP_TOKEN secret) (#185)",
+  token_hash: "SHA-256 of the user's app token; NULL = none (the owner can use the APP_TOKEN secret) (#185); 'deleted' = the user was deleted and the row only keeps their id from being reused (#187)",
   mcp_token_hash: "SHA-256 of the user's connector token; NULL = none (the owner can use the MCP_TOKEN secret) (#185)",
   active: "1 = can sign in, 0 = deactivated (their tokens are refused)",
   is_owner: "1 = the owner (user 1 only): owner-only features are theirs; 0 = a member (#210)",
