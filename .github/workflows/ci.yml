@@ -37,6 +37,8 @@ jobs:
           { echo '## Test coverage'; echo; echo '```'; sed -n '/^-*|/,$p' coverage.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - run: npm run build # typechecks the app and the worker, then builds dist/
       - run: npm run build:demo # the public demo (demo/), so it never falls behind the app
+      # Every migration on the real D1 engine, local only: an empty database and one with made-up old rows (#192).
+      - run: npm run test:migrations
 
   # Browser tests (e2e/): the built app on a local worker with an empty local database, driven in Chromium.
   # Everything is local: no Cloudflare secrets or variables are set on this job, and e2e/serve.mjs passes --local
