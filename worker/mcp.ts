@@ -6,7 +6,7 @@ import { COACH_KEY, COACH_OFF_MESSAGE, coachEnabled } from "./coachSwitch";
 import { markConnectorUsed } from "./connector";
 import { type UserEnv, type PlanEntry, addCoachNote, getProfile, insertSession, overview, resolveGym, setPlan, updateProfile } from "./db";
 import { isIsoDate } from "./injury-dates";
-import { isOwnerRequest, ownerQuery, schemaSql } from "./requestDb";
+import { ownerQuery, schemaSql } from "./requestDb";
 import { REPORT_TOOL } from "./reports";
 import { ISSUE_LABELS, PRIORITIES, PRIORITY_TEXT, createIssue, githubEnabled, listIssues, listMilestones } from "./github";
 import { type McpEnv, type Tool, dateSchema, isTriage, today } from "./mcp-common";
@@ -607,8 +607,7 @@ export async function handleMcp(req: Request, env: UserEnv): Promise<Response> {
     return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
   }
   const messages = Array.isArray(body) ? body : [body];
-  const mcpEnv: McpEnv = { ...env, isOwner: await isOwnerRequest(env) };
-  const replies = (await Promise.all(messages.map((m) => handleMessage(m, mcpEnv)))).filter((r) => r !== null);
+  const replies = (await Promise.all(messages.map((m) => handleMessage(m, env)))).filter((r) => r !== null);
   if (replies.length === 0) return new Response(null, { status: 202 });
   return Response.json(Array.isArray(body) ? replies : replies[0]);
 }

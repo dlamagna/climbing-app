@@ -312,8 +312,8 @@ for (const t of [
 COLUMN_DOCS.users = {
   id: "user id (1 = the owner)",
   created_at: CREATED_AT,
-  token_hash: "SHA-256 of the user's app token; NULL until per-user tokens exist (#185)",
-  mcp_token_hash: "SHA-256 of the user's connector token; NULL until per-user tokens exist (#185)",
-  active: "1 = can sign in, 0 = deactivated",
+  token_hash: "SHA-256 of the user's app token; NULL = none (the owner can use the APP_TOKEN secret) (#185)",
+  mcp_token_hash: "SHA-256 of the user's connector token; NULL = none (the owner can use the MCP_TOKEN secret) (#185)",
+  active: "1 = can sign in, 0 = deactivated (their tokens are refused)",
   is_owner: "1 = the owner (user 1 only): owner-only features are theirs; 0 = a member (#210)",
 };

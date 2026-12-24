@@ -1,7 +1,7 @@
 // Test helper: runs the real worker (worker/index.ts) against an in-memory SQLite with every migration applied,
 // standing in for D1. Used by the route tests; not part of the deployed bundle (excluded from worker/tsconfig.json).
 // Made-up data only.
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -70,6 +70,16 @@ export function migratedSqlite(): DatabaseSync {
   db.exec("PRAGMA foreign_keys = ON"); // D1 enforces them too
   for (const f of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) db.exec(readFileSync(join(MIGRATIONS, f), "utf8"));
   return db;
+}
+
+// A member of the shared database with their own made-up app and connector tokens, stored as the worker expects
+// them: the SHA-256 of the token in hex.
+export function addUser(db: DatabaseSync, id: number, active = true) {
+  const app = `made-up-app-token-of-user-${id}`;
+  const mcp = `made-up-mcp-token-of-user-${id}`;
+  const sha = (token: string) => createHash("sha256").update(token).digest("hex");
+  db.prepare("INSERT INTO users (id, token_hash, mcp_token_hash, active) VALUES (?, ?, ?, ?)").run(id, sha(app), sha(mcp), Number(active));
+  return { id, app, mcp };
 }
 
 export interface Reply {
