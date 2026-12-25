@@ -14,7 +14,7 @@ export const isUserTable = (name: string) => !INTERNAL_TABLE.test(name);
 export const userTables = (names: string[]) => names.filter(isUserTable).sort();
 
 // The order rows are exported in: the order they were added, or their natural key where there is no id.
-const NATURAL_ORDER: Record<string, string> = { checkins: "date", profile: "key" };
+const NATURAL_ORDER: Record<string, string> = { checkins: "date", profile: "key", gym_colors: "slot" };
 export const exportOrder = (table: string) => NATURAL_ORDER[table] ?? "id";
 
 // Quotes an SQL identifier.

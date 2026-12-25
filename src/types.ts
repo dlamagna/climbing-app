@@ -232,6 +232,7 @@ export interface HistoryView {
   checkins: Checkin[];
   hangs: HangLog[];
   load: LoadStats;
+  gym_colors?: { outdoor: number; gym_key: string; slot: number }[]; // #157; missing in older cached responses
 }
 
 export interface Benchmark {

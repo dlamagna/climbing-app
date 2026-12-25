@@ -63,6 +63,7 @@ function fill(db, user, tag) {
   run(db, "INSERT INTO routine_starts (routine, started_by, session_id, status, user_id, created_at) VALUES ('review', 'session', ?, 'started', ?, ?)", gone, u, at);
   run(db, "INSERT OR IGNORE INTO connector_use (id, first_used_at, user_id) VALUES (1, ?, ?)", at, u);
   run(db, "INSERT INTO _routine_secrets (routine, url, token, user_id) VALUES ('review', 'made-up-url', ?, ?)", `secret-${tag}`, u);
+  run(db, "INSERT INTO gym_colors (outdoor, gym_key, slot, created_at, user_id) VALUES (0, 'made-up hall', 0, ?, ?)", at, u);
   return { plan, s1, s2, injury, coachRun };
 }
 

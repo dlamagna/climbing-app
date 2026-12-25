@@ -192,6 +192,19 @@ describe("a second user", () => {
     expect(own.readiness).not.toEqual(theirs.readiness); // the first user's injury is not the second's
   });
 
+  it("#157 gets colour slots for its own gyms only, counted from its own first", async () => {
+    const url = `/history?from=2031-03-01&to=${D}`;
+    const first = (await ok(send("GET", url))).gym_colors;
+    expect(first.map((c: any) => [c.gym_key, c.slot])).toEqual([[`${MARK} gym`, 0], [`${MARK} crag`, 1]]);
+    user = B;
+    expect((await ok(send("GET", url))).gym_colors).toEqual([]);
+    await ok(send("POST", "/sessions", session({ gym: `${MARK} gym` })));
+    expect((await ok(send("GET", url))).gym_colors).toEqual([{ outdoor: 0, gym_key: `${MARK} gym`, slot: 0 }]);
+    expect((await ok(send("GET", "/export"))).tables.gym_colors).toHaveLength(1);
+    user = A;
+    expect((await ok(send("GET", url))).gym_colors).toEqual(first);
+  });
+
   it("can use the same Idempotency-Keys without colliding, and a replay still stores nothing twice", async () => {
     user = B;
     const writes: [string, unknown, string][] = [

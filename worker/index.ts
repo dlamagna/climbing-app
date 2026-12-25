@@ -55,6 +55,7 @@ import {
 import { tagsColumn, tagsError } from "./tags";
 import { handleMcp } from "./mcp";
 import { GYM_MESSAGE, isGymInput } from "./gyms";
+import { gymColors } from "./gymColors";
 import { deleteSession, outdoorColumn, outdoorError } from "./sessions";
 import { parseParts, partsCheckType, partsTotal, splitSession } from "./sessionParts";
 import { PLAN_STATUSES, isPlanStatus } from "./plan";
@@ -189,8 +190,8 @@ api.get("/history", async (c) => {
   const from = dateParam(c, "from");
   // only=sessions: just the sessions (the calendar browsing older months needs nothing else).
   if (c.req.query("only") === "sessions") return c.json({ sessions: await sessionsBetween(c.var.env.db, from, to) });
-  const [h, load] = await Promise.all([history(c.var.env.db, from, to), loadStats(c.var.env.db, to, 8)]);
-  return c.json({ ...h, load });
+  const [h, load, colors] = await Promise.all([history(c.var.env.db, from, to), loadStats(c.var.env.db, to, 8), gymColors(c.var.env.db)]);
+  return c.json({ ...h, load, gym_colors: colors });
 });
 
 // Weigh-ins from check-ins over a range, oldest first (bodyweight chart on the Benchmarks page).

@@ -154,7 +154,7 @@ function canonical(db, user) {
   const tables = {};
   for (const table of ordered(db)) {
     const columns = columnsOf(db, table).filter((c) => c !== "user_id").sort();
-    const key = columns.includes("id") ? "id" : columns.includes("date") ? "date" : "key";
+    const key = ["id", "date", "key", "slot"].find((c) => columns.includes(c));
     const rows = all(db, `SELECT * FROM "${table}" WHERE user_id = ? ORDER BY ${key}`, user);
     if (renumbered(db, table)) position[table] = new Map(rows.map((r, i) => [r.id, i + 1]));
     tables[table] = rows.map((row) =>

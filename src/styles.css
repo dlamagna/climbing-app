@@ -29,6 +29,15 @@
   --on-boulder: #101216;
   --on-fingers: #101216;
   --on-other: #101216;
+  /* Gym colours (#157): the eight dataviz categorical slots, validated per surface; always shown with the name. */
+  --gym-1: #338ced;
+  --gym-2: #e76624;
+  --gym-3: #00a888;
+  --gym-4: #d28e05;
+  --gym-5: #e24d8b;
+  --gym-6: #0aac23;
+  --gym-7: #9887ef;
+  --gym-8: #eb6263;
   --radius: 14px;
   --tabbar-h: 64px;
 }
@@ -54,6 +63,14 @@
     --group-other: #6f6e69;
     --on-rope: #ffffff;
     --on-other: #ffffff;
+    --gym-1: #257de0;
+    --gym-2: #f47230;
+    --gym-3: #00b894;
+    --gym-4: #f2a600;
+    --gym-5: #ee7fac;
+    --gym-6: #008a17;
+    --gym-7: #6a4ce2;
+    --gym-8: #ec4647;
   }
 }
 
@@ -78,6 +95,14 @@
   --group-other: #6f6e69;
   --on-rope: #ffffff;
   --on-other: #ffffff;
+  --gym-1: #257de0;
+  --gym-2: #f47230;
+  --gym-3: #00b894;
+  --gym-4: #f2a600;
+  --gym-5: #ee7fac;
+  --gym-6: #008a17;
+  --gym-7: #6a4ce2;
+  --gym-8: #ec4647;
 }
 
 * {
@@ -772,6 +797,46 @@ button {
 .swatch.g,
 .seg.g {
   background: var(--g);
+}
+.gym-1 {
+  --gym: var(--gym-1);
+}
+.gym-2 {
+  --gym: var(--gym-2);
+}
+.gym-3 {
+  --gym: var(--gym-3);
+}
+.gym-4 {
+  --gym: var(--gym-4);
+}
+.gym-5 {
+  --gym: var(--gym-5);
+}
+.gym-6 {
+  --gym: var(--gym-6);
+}
+.gym-7 {
+  --gym: var(--gym-7);
+}
+.gym-8 {
+  --gym: var(--gym-8);
+}
+.gym-none {
+  --gym: var(--group-other);
+}
+.swatch[class*="gym-"],
+.seg[class*="gym-"] {
+  background-color: var(--gym);
+}
+/* Past eight places the hues repeat, striped, so two places never look the same. */
+.swatch.gym-stripes,
+.seg.gym-stripes {
+  background-image: repeating-linear-gradient(45deg, transparent 0 3px, var(--surface) 3px 5px);
+}
+.swatch.gym-bars,
+.seg.gym-bars {
+  background-image: repeating-linear-gradient(0deg, transparent 0 3px, var(--surface) 3px 5px);
 }
 .legend.wrap {
   flex-wrap: wrap;
