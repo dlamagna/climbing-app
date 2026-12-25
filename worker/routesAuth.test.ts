@@ -13,6 +13,7 @@ type Route = [method: string, path: string, body?: unknown];
 const ROUTES: Route[] = [
   ["GET", "/today?date=2031-03-10"],
   ["GET", "/history?from=2031-03-01&to=2031-03-10"],
+  ["GET", "/load?date=2031-03-10"],
   ["GET", "/weights?from=2031-03-01&to=2031-03-10"],
   ["GET", "/checkins/2031-03-10"],
   ["PUT", "/checkins/2031-03-10", { drinks: 1 }],

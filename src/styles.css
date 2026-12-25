@@ -1454,3 +1454,46 @@ mark {
 /* History: collapsed month / year groups (#171) */
 .history-group { margin: 8px 0; }
 .history-group > summary { cursor: pointer; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-weight: 600; }
+
+/* Load page (#173) */
+.load-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.load-table th,
+.load-table td {
+  text-align: right;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.load-table th:first-child {
+  text-align: left;
+}
+.load-table thead th {
+  color: var(--muted);
+  font-weight: 400;
+}
+.load-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.load-planned {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.load-panel {
+  margin: 0 0 18px; /* room for the week labels under the bars */
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.load-panel .bars {
+  height: 96px;
+}
+.seg.load-week {
+  background: var(--series-progress);
+}

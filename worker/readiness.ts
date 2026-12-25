@@ -21,7 +21,7 @@
 // - Injuries: the latest update of each active injury, if recent: any red flag -> red; trend worse -> at
 //   least amber.
 
-import { daysBetween, addDays, type LoadStats } from "./load";
+import { daysBetween, addDays, type BaselineStatus, type LoadStats } from "./load";
 import { type PlanRow, type SessionRow, isHardDay, isRestEntry } from "./plan";
 
 // --- Thresholds, all in one place -------------------------------------------------------------------
@@ -82,6 +82,13 @@ export interface ReadinessExtras {
 // A session that counts as hard on its own (same definition as a hard day in worker/plan.ts). The Log page
 // uses it to decide when to show its note on an amber / red day.
 export const isHardSession = (s: Pick<SessionRow, "duration_min" | "rpe">) => isHardDay([s]);
+
+// Points one load ratio scores: 1 above RATIO_HIGH, 2 above RATIO_VERY_HIGH once the baseline is "ok". Also the
+// Load page's ramp verdict (worker/loadSim.ts), so it matches the coach.
+export function rampPoints(ratio: number | null, status: BaselineStatus): 0 | 1 | 2 {
+  if (status === "building" || ratio === null || ratio <= READINESS.RATIO_HIGH) return 0;
+  return status !== "partial" && ratio > READINESS.RATIO_VERY_HIGH ? 2 : 1;
+}
 
 // Hard days in a row, counted back from the day before `today`.
 export function hardStreak(sessions: ReadinessSession[], today: string): number {
@@ -171,13 +178,14 @@ export function readiness(
   if (load && load.baseline_status !== "building") {
     const partial = load.baseline_status === "partial";
     const ratioCheck = (ratio: number | null, what: string, action: string) => {
-      if (ratio === null || ratio <= R.RATIO_HIGH) return 0;
+      const scored = rampPoints(ratio, load.baseline_status);
+      if (!scored) return 0;
       reasons.push(
         partial
           ? `${what} looks well above your usual week (provisional, ${load.history_days} days of history): ${action}`
           : `${what} ${ratio}x your usual week: ${action}`,
       );
-      return partial ? 1 : ratio > R.RATIO_VERY_HIGH ? 2 : 1;
+      return scored;
     };
     loadPoints = Math.max(
       ratioCheck(load.ratio_total, "last 7 days' load", "hold back on volume"),
