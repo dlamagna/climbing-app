@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { demoCopyStorage } from "../demo/queryCopy";
 import { privateQuery } from "./privateQuery";
 import {
+  FAILED_QUERY_ROWS,
   MAX_COPIED_ROWS_PER_DAY,
   MAX_QUERIES_PER_DAY,
   MAX_READ_ROWS_PER_DAY,
@@ -164,6 +165,54 @@ describe("#229 the private copy", () => {
     const copy = new QueryCopy({ storage: demoCopyStorage(db) } as never, {});
     for (let i = 0; i < 2; i++) expect((await copy.run([table(2)], "SELECT id FROM plan")).rows).toEqual([{ id: 1 }, { id: 2 }]);
     expect(db.exec("SELECT name FROM sqlite_master")).toEqual([]);
+  });
+
+  // Fails only while running, after its rows have been read.
+  const OVERFLOW = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3) SELECT sum(9223372036854775807) FROM n";
+  const used = (user: number) => copies.getByName(`user:${user}`).fake.values.get("usage") as { read: number };
+
+  it("#229 a statement that fails while running keeps the whole day's read budget", async () => {
+    await expect(run(1, OVERFLOW)).rejects.toThrow(/overflow/);
+    expect(used(1).read).toBe(MAX_READ_ROWS_PER_DAY);
+    await expect(run(1, OVERFLOW)).rejects.toThrow(/too many rows read/);
+    expect((await run(2, "SELECT notes FROM sessions")).rows).toEqual([{ notes: "bravo" }]);
+  });
+
+  it("#229 the budget is already charged while a statement runs, so a killed one stays charged", async () => {
+    const copy = copies.getByName("user:1");
+    const exec = copy.fake.storage.sql.exec.bind(copy.fake.storage.sql);
+    let charged: number | undefined;
+    copy.fake.storage.sql.exec = (sql, ...bindings) => {
+      if (sql === "SELECT 1") charged = used(1).read;
+      return exec(sql, ...bindings);
+    };
+    await run(1, "SELECT 1");
+    expect(charged).toBe(MAX_READ_ROWS_PER_DAY);
+    expect(used(1).read).toBe(1); // settled to what it read
+  });
+
+  it("#229 a statement that does not compile costs a small fixed charge", async () => {
+    for (const sql of ["SELECT nothing FROM sessions", "SELECT * FROM nowhere", "SELECT nope()", "SELECT FROM"]) {
+      await expect(run(1, sql), sql).rejects.toThrow();
+    }
+    expect(used(1).read).toBe(4 * FAILED_QUERY_ROWS);
+  });
+
+  it("#229 a failure before the statement runs is not charged as read", async () => {
+    const copy = copies.getByName("user:1");
+    const bad = table(2);
+    bad.rows[1] = [1];
+    await expect(copy.run([bad], "SELECT * FROM plan")).rejects.toThrow(/UNIQUE/);
+    expect(used(1).read).toBe(0);
+  });
+
+  it("#229 D1 is read no further than the rows the user can still copy", async () => {
+    const real = t.env.DB as D1Database;
+    const statements: string[] = [];
+    t.env.DB = { prepare: (sql: string) => (statements.push(sql), real.prepare(sql)), batch: real.batch.bind(real) };
+    copies.getByName("user:2").fake.values.set("usage", { day: "2031-03-10", queries: 0, copied: MAX_COPIED_ROWS_PER_DAY, read: 0 });
+    await expect(run(2, "SELECT notes FROM sessions")).rejects.toThrow(/too many rows copied/);
+    expect(statements.filter((sql) => /FROM .*sessions/.test(sql))).toEqual([expect.stringMatching(/LIMIT 1$/)]);
   });
 
   it("#229 every table with a user_id is copied or excluded on purpose", () => {

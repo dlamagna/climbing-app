@@ -1,7 +1,8 @@
 // Free-form SQL runs here, never on D1 (#229): one Durable Object per user, holding a private copy that contains only
 // that user's rows. Filtering the shared database is not a boundary (the other rows stay reachable, spike #213), so
-// the SQL runs where those rows do not exist. The object has no D1 access: the Worker reads the rows through the
-// user's scoped handle and hands them over (worker/privateQuery.ts). See docs/query.md.
+// the SQL runs where those rows do not exist. The Worker reads the rows through the
+// user's scoped handle and hands them over (worker/privateQuery.ts). The object's env holds the DB binding like every
+// Durable Object of this Worker, but nothing here uses it. See docs/query.md.
 //
 // One call builds the tables, copies the rows in, runs the SQL and rolls back, all inside one synchronous
 // transaction. So the copy is never committed (not even when the call fails or the object is stopped half way), and
@@ -29,10 +30,18 @@ export const QUERY_TABLES: readonly string[] = [
 /** Tables with a user_id that are never copied: secrets, and feedback, which is private until approved (#147). */
 export const QUERY_EXCLUDED_TABLES: readonly string[] = ["_routine_secrets", "app_feedback"];
 
-/** Limits per user and UTC day, well inside the free plan's daily quotas, which the whole account shares. */
+/**
+ * Limits per user and UTC day. The free plan's daily quotas are shared by the whole account. The read limit cannot
+ * stop a single statement: one large join can read more than the account's 5 million rows before it returns, and then
+ * query fails for everyone until 00:00 UTC (docs/query.md). It does stop that statement being repeated.
+ */
 export const MAX_QUERIES_PER_DAY = 100;
 export const MAX_COPIED_ROWS_PER_DAY = 20_000; // the plan allows 100,000 rows written a day
 export const MAX_READ_ROWS_PER_DAY = 500_000; // and 5 million rows read
+/** Charged as rows read for a statement that does not compile, which reads none. */
+export const FAILED_QUERY_ROWS = 1_000;
+// SQLite's messages for a statement it could not compile. Anchored, so text inside a later error cannot match.
+const COMPILE_ERROR = /^(no such (column|table|function)|ambiguous column name|wrong number of arguments|near ".*?": syntax error|incomplete input)/;
 /** Limits per result. */
 export const MAX_RESULT_ROWS = 500;
 export const MAX_RESULT_BYTES = 256 * 1024;
@@ -70,6 +79,15 @@ const bytes = (text: string) => new TextEncoder().encode(text).length;
 const ROLL_BACK = Symbol("roll back the copy");
 
 export class QueryCopy<Env = unknown> extends DurableObject<Env> {
+  private turn: Promise<unknown> = Promise.resolve();
+
+  // One call at a time, so no call sees the budget another has charged up front and not yet settled.
+  private inTurn<T>(call: () => Promise<T>): Promise<T> {
+    const result = this.turn.then(call);
+    this.turn = result.catch(() => undefined);
+    return result;
+  }
+
   private get store(): CopyStorage {
     return this.ctx.storage as unknown as CopyStorage;
   }
@@ -94,26 +112,42 @@ export class QueryCopy<Env = unknown> extends DurableObject<Env> {
     throw new Error(`Daily query limit reached (${what}). It resets at 00:00 UTC; get_overview and get_report still work.`);
   }
 
-  /** Counts a query before any of its rows are read, and stores the count so a query that is killed still counts. */
-  async reserve(): Promise<void> {
-    const used = this.usage();
-    if (used.queries >= MAX_QUERIES_PER_DAY) this.refuse(`${MAX_QUERIES_PER_DAY} queries`);
-    if (used.read >= MAX_READ_ROWS_PER_DAY) this.refuse("too many rows read");
-    this.spend({ queries: 1 });
-    await this.store.sync();
+  /**
+   * Counts a query before any of its rows are read, and stores the count so a query that is killed still counts.
+   * Returns how many rows the user can still copy today.
+   */
+  reserve(): Promise<number> {
+    return this.inTurn(async () => {
+      const used = this.usage();
+      if (used.queries >= MAX_QUERIES_PER_DAY) this.refuse(`${MAX_QUERIES_PER_DAY} queries`);
+      if (used.read >= MAX_READ_ROWS_PER_DAY) this.refuse("too many rows read");
+      this.spend({ queries: 1 });
+      await this.store.sync();
+      return Math.max(0, MAX_COPIED_ROWS_PER_DAY - used.copied);
+    });
   }
 
   /** Builds the copy, runs one statement on it and throws the copy away. */
-  async run(tables: CopyTable[], sql: string): Promise<QueryResult> {
+  run(tables: CopyTable[], sql: string): Promise<QueryResult> {
+    return this.inTurn(() => this.runOnCopy(tables, sql));
+  }
+
+  private async runOnCopy(tables: CopyTable[], sql: string): Promise<QueryResult> {
     const count = tables.reduce((n, t) => n + t.rows.length, 0);
-    if (this.usage().copied + count > MAX_COPIED_ROWS_PER_DAY) this.refuse("too many rows copied; a query naming fewer tables copies less");
-    this.spend({ copied: count });
+    const used = this.usage();
+    if (used.copied + count > MAX_COPIED_ROWS_PER_DAY) this.refuse("too many rows copied; a query naming fewer tables copies less");
+    if (used.read >= MAX_READ_ROWS_PER_DAY) this.refuse("too many rows read");
+    // The rest of the read budget is charged before the statement runs and settled after it, so one that fails or
+    // is stopped by the runtime leaves it spent and cannot be repeated.
+    const rest = MAX_READ_ROWS_PER_DAY - used.read;
+    this.spend({ copied: count, read: rest });
     await this.store.sync();
 
-    // Nothing below awaits, so calls to this object cannot interleave with it.
+    // Nothing below awaits, so the transaction cannot be interleaved.
     const { sql: db } = this.store;
     const result: QueryResult = { rows: [], truncated: false };
-    let cursor: ReturnType<CopyStorage["sql"]["exec"]> | undefined;
+    let started = false;
+    let read = 0; // what the statement is charged in the end
     try {
       this.store.transactionSync(() => {
         for (const table of tables) {
@@ -127,7 +161,8 @@ export class QueryCopy<Env = unknown> extends DurableObject<Env> {
           const insert = `INSERT INTO ${quoted(table.name)} VALUES (${table.columns.map(() => "?").join(", ")})`;
           for (const row of table.rows) db.exec(insert, ...row);
         }
-        cursor = db.exec(sql);
+        started = true;
+        const cursor = db.exec(sql);
         let size = 0;
         for (const values of cursor.raw()) {
           const row = Object.fromEntries(cursor.columnNames.map((name, i) => [name, values[i] as Value]));
@@ -138,12 +173,16 @@ export class QueryCopy<Env = unknown> extends DurableObject<Env> {
           }
           result.rows.push(row);
         }
+        read = cursor.rowsRead;
         throw ROLL_BACK;
       });
     } catch (e) {
-      if (e !== ROLL_BACK) throw e;
+      if (e !== ROLL_BACK) {
+        if (started) read = COMPILE_ERROR.test((e as Error).message) ? FAILED_QUERY_ROWS : rest;
+        throw e;
+      }
     } finally {
-      if (cursor) this.spend({ read: cursor.rowsRead });
+      this.spend({ read: read - rest });
     }
     if (result.truncated && !result.rows.length) throw new Error("The result is too large: select fewer or shorter columns.");
     return result;

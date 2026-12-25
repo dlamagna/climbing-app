@@ -153,6 +153,18 @@ for (const user of users) {
   check((await status("/api/today?date=" + DATE, user.mcp)) === 401, `${user.name}: the app API accepted a connector token`);
 }
 
+// A query that fails while running keeps the day's read budget, on the real runtime too (#229); only its sender's.
+const rawQuery = async (user, sql) => {
+  const body = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "query", arguments: { sql } } };
+  return JSON.parse((await request("/mcp", user.mcp, { method: "POST", body })).text).result;
+};
+const overflow = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3) SELECT sum(9223372036854775807) FROM n";
+check((await rawQuery(member, "SELECT nothing FROM sessions")).isError, "a query of an unknown column did not fail");
+check(!(await rawQuery(member, "SELECT 1")).isError, "a query that did not compile used up the day");
+check((await rawQuery(member, overflow)).content[0].text.includes("overflow"), "the overflow query did not fail while running");
+check((await rawQuery(member, "SELECT 1")).content[0].text.includes("Daily query limit"), "a failed query was not charged");
+check(!(await rawQuery(owner, "SELECT 1")).isError, "one user's read budget stopped the other");
+
 d1("execute", "DB", "--command", "UPDATE users SET active = 0 WHERE id = 2");
 check((await status(`/api/today?date=${DATE}`, member.app)) === 401, "a deactivated user's app token still works");
 check((await status("/mcp", member.mcp)) === 401, "a deactivated user's connector token still works");

@@ -39,8 +39,19 @@ The free plan's daily quotas for Durable Objects (100,000 requests, 5 million ro
 shared by the whole account. Rows copied are written inside the rolled-back transaction, and are counted here as
 written. A query naming one table copies only that table, so it costs less.
 
-- The copy has no indexes and no constraints, so a large join is slower than on D1. A statement that runs out of CPU
-  time fails; it still counts as a query, but the rows it read may not be counted.
+**The read limit does not bound a single statement.** Rows read are known only as a statement runs, and an aggregate
+does all its reading in one step. A join without a condition over a few hundred rows reads tens of millions of rows in
+under a second, so one first query of the day can use up the account's whole read quota. Cloudflare then refuses to
+start SQLite Durable Objects until 00:00 UTC: `query` fails for every user. The app and the other tools use D1 and
+keep working. No hard bound is known: the storage has no row budget or progress hook, a row cap on the copy does not
+cap a join, and CPU time does not track rows read. Judging statements by parsing their SQL is deliberately not done.
+
+What is bounded is repetition. The rest of the day's read budget is charged before a statement runs and replaced by
+what it read when it succeeds. One that fails while running, or is stopped by the runtime, keeps the whole charge, so
+`query` is over for that user until 00:00 UTC. One that does not compile (an unknown column, a syntax error) is
+charged 1,000 rows.
+
+- The copy has no indexes and no constraints, so a large join is slower than on D1.
 - A query whose tables hold more than 20,000 of the user's rows is always refused; it is never silently cut short.
 - Ids are kept. Tables without an integer primary key get new `rowid` values.
 - `sqlite_master` and `pragma_*` are refused; use `get_schema`.
