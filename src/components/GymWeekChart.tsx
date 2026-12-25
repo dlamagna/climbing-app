@@ -30,7 +30,7 @@ export function GymWeekChart({ weekStarts, sessions, colors }: { weekStarts: str
             key={weekStarts[i]}
             role="listitem"
             className={i === picked ? "bar-col picked" : "bar-col"}
-            aria-label={`Week of ${prettyDate(weekStarts[i])}: ${hours(totals[i])}`}
+            aria-label={`Week of ${prettyDate(weekStarts[i])}: ${places.filter((p) => wk[p.id]).map((p) => `${p.label} ${formatMinutes(wk[p.id])}`).join(", ") || "nothing logged"}`}
             onClick={() => setPicked(i)}
           >
             <span className="bar-total">{totals[i] ? hours(totals[i]) : ""}</span>

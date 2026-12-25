@@ -170,6 +170,8 @@ test("shows hours per gym and crag in History", async ({ page, request }) => {
   const rows = page.getByRole("list", { name: "Time per gym or crag that week" }).getByRole("listitem");
   await expect(rows.filter({ hasText: "Granite Loft" })).toContainText("1h 30m");
   await expect(rows.filter({ hasText: "Far Crag (outdoor)" })).toContainText("30m");
+  // Each bar says what it is made of, not only its total.
+  await expect(page.getByRole("listitem", { name: /^Week of .*Granite Loft 1h 30m, Far Crag \(outdoor\) 30m$/ })).toBeVisible();
   // Two places, two colours, in both themes.
   const colour = (name: string) => rows.filter({ hasText: name }).locator(".swatch").evaluate((e) => getComputedStyle(e).backgroundColor);
   for (const scheme of ["dark", "light"] as const) {

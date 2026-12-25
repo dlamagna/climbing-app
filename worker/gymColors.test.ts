@@ -46,6 +46,15 @@ describe("#157 gym colours", () => {
     expect([countFor("gym_colors", idA), countFor("gym_colors", idB)]).toEqual([2, 1]);
   });
 
+  it("still returns the stored colours when a new one cannot be written", async () => {
+    const { a, sqlite } = twoUsers();
+    await add(a, "2031-02-01", "Boulder Barn");
+    await gymColors(a);
+    sqlite.exec("CREATE TRIGGER no_writes BEFORE INSERT ON gym_colors BEGIN SELECT RAISE(ABORT, 'write refused'); END");
+    await add(a, "2031-02-02", "Granite Loft");
+    expect(await slots(a)).toEqual({ "0:boulder barn": 0 });
+  });
+
   it("does not hand out a slot twice when two loads overlap", async () => {
     const { a, table } = twoUsers();
     await add(a, "2031-02-01", "Boulder Barn");

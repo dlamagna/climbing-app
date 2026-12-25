@@ -37,6 +37,12 @@ export async function gymColors(db: ScopedDb): Promise<GymColor[]> {
   const insert = db.prepare(
     "INSERT INTO gym_colors (outdoor, gym_key, slot) SELECT ?, ?, COUNT(*) FROM gym_colors WHERE true ON CONFLICT (user_id, outdoor, gym_key) DO NOTHING",
   );
-  await db.batch([...missing.values()].map((p) => insert.bind(p.outdoor, p.key)));
+  try {
+    await db.batch([...missing.values()].map((p) => insert.bind(p.outdoor, p.key)));
+  } catch (e) {
+    // History must still load (the day's write allowance may be used up); the new places are tried again next time.
+    console.error("gym colours not saved", e);
+    return known;
+  }
   return stored(db);
 }

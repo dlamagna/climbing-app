@@ -36,8 +36,8 @@ describe("#157 weekly time per gym", () => {
     expect(gymWeeks([s("2031-03-03", 60, "New Wall")], ["2031-03-03"], []).places).toEqual([{ id: "0:new wall", label: "New Wall", slot: null }]);
   });
 
-  it("gives the first 24 slots distinct looks", () => {
-    expect(new Set(Array.from({ length: 24 }, (_, i) => swatchClass(i))).size).toBe(24);
-    expect([swatchClass(0), swatchClass(8), swatchClass(17), swatchClass(null)]).toEqual(["gym-1", "gym-1 gym-stripes", "gym-2 gym-bars", "gym-none"]);
+  it("gives the first 18 slots distinct looks", () => {
+    expect(new Set(Array.from({ length: 18 }, (_, i) => swatchClass(i))).size).toBe(18);
+    expect([swatchClass(0), swatchClass(6), swatchClass(13), swatchClass(null)]).toEqual(["gym-1", "gym-1 gym-stripes", "gym-2 gym-bars", "gym-none"]);
   });
 });

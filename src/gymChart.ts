@@ -21,8 +21,8 @@ export interface GymWeeks {
   weeks: Record<string, number>[]; // per week, minutes by place id
 }
 
-// The 8 palette hues (styles.css --gym-1..8) solid, then striped two ways, so 24 places stay distinct.
-export const HUES = 8;
+// The palette hues (styles.css --gym-1..6) solid, then striped two ways, so 18 places stay distinct.
+export const HUES = 6;
 export const swatchClass = (slot: number | null) =>
   slot === null ? "gym-none" : `gym-${(slot % HUES) + 1}${["", " gym-stripes", " gym-bars"][Math.floor(slot / HUES) % 3]}`;
 
