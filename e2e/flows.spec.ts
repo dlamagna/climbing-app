@@ -146,3 +146,8 @@ test("History opens on time spent, with finger load still available", async ({ p
   await page.getByRole("radio", { name: "Fingers / other" }).click();
   await expect(page.getByRole("heading", { name: "Weekly training load" })).toBeVisible();
 });
+
+test("shows which build the app is talking to under Profile & settings", async ({ page }) => {
+  await page.goto("/#/settings");
+  await expect(page.getByText("Version of 2031-02-27 23:06 UTC")).toBeVisible();
+});

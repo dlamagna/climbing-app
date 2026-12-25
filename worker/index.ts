@@ -27,7 +27,7 @@ import { addClimberNote, addFeedback, answerQuestion, coachActivity, countWaitin
 import { COACH_OFF_MESSAGE, coachEnabled, setCoachEnabled } from "./coachSwitch";
 import { connectorUrl, connectorUsed } from "./connector";
 import { BadRequest, Forbidden, NotFound } from "./errors";
-import { withIssueStatus } from "./github";
+import { deployedEpoch, withIssueStatus } from "./github";
 import { feedbackService, memberFeedback, memberFeedbackRows, ownerRows, unwrap } from "./sharedFeedback";
 import { isRoutineName, reviewSource, routinesAvailable } from "./routines";
 import { removeTrigger, saveTrigger } from "./routineSecrets";
@@ -591,6 +591,10 @@ api.delete("/benchmarks/:id", async (c) => {
   await c.var.env.db.prepare("DELETE FROM benchmarks WHERE id = ?").bind(Number(c.req.param("id"))).run();
   return c.json({ ok: true });
 });
+
+// Which build and which copy the app is talking to (#186), shown under Profile & settings. The same for every user
+// of a deployment: the deployed commit's time (#70) and, on an added instance only, its opaque id (#145).
+api.get("/about", (c) => c.json({ deployed_epoch: deployedEpoch(c.env), instance: c.env.INSTANCE_ID || null }));
 
 // The app's welcome steps show only while this is true (worker/setup.ts).
 api.get("/setup", async (c) => c.json({ fresh: await isFresh(c.var.env.db) }));

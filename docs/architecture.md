@@ -95,8 +95,9 @@ back through MCP.
    writes can't start it twice.
 3. The review calls `record_coach_run`, which can in turn start the optional issue worker.
 
-Everything about the coach is switchable: the coach switch (`coachSwitch.ts`) makes the connector refuse
-requests while it is off. See [daily-coach-review.md](daily-coach-review.md).
+Everything about the coach is switchable, per user: the coach switch (`coachSwitch.ts`) makes the connector refuse
+that user's requests while it is off. See [daily-coach-review.md](daily-coach-review.md) and
+[Per-user features](#per-user-features-186).
 
 ## Database and migrations
 
@@ -156,7 +157,8 @@ and its parts. The goal is to remove the database cap: adding a person should co
   members. The REST API decides owner-only features by the same role (`isAppOwner`).
   `worker/mcpTwoUsers.test.ts` tries every MCP tool as a second user.
 - A token identifies a user (#185, see [Auth](#auth)).
-- Per-user coach switch, routines and connector tracking (#186).
+- Coach switch, routines, connector tracking and feedback are per user (#186, see
+  [Per-user features](#per-user-features-186)).
 - `scripts/users.mjs` adds, deactivates, rotates, exports and deletes users (#187, runbook in
   [instances.md](instances.md#users-of-the-shared-database)); a new user gets the presets in
   `scripts/default-presets.json` (#212). An import of the existing instance databases as users is still to
@@ -164,6 +166,25 @@ and its parts. The goal is to remove the database cap: adding a person should co
   per merge (#189).
 - Sign-in stays invite links only, permanently: no password, email or self sign-up. Recovery means the owner
   sends a new link, so rotating a user's tokens has to be quick.
+
+### Per-user features (#186)
+
+What was decided for each feature that used to assume one person per deployment. The owner is the one user with
+`users.is_owner`; everyone else is a member. `worker/coachTwoUsers.test.ts` covers these with two users.
+
+| Feature | Decision |
+|---|---|
+| Claude coach switch | Stored per user, off for a new user. While it is off the connector refuses that user's tool calls and prompts (the lists stay, so a connector added early works once it is on) and nothing starts for them. Changed only in the app. |
+| Auto start | Acts only on the writing user's data, with their own trigger, and only with their switch on. At most 5 automatic reviews per user in any 24 hours (`MAX_AUTO_REVIEWS_PER_DAY`), one per new session. *Run now* is not counted; a repeat within a minute is refused. A failed start is recorded for that user and affects nobody else. |
+| Weekly question | Created per user, on their own app open or review, once a week, only with their switch on and a connector used. There is no scheduled job that loops over users. |
+| Routine triggers | A member saves their own review trigger in the app (kept per user, never returned). The Worker secrets and the issue worker are the owner's only. |
+| Issue tools (`report_issue`, `list_issues`) | Owner only, not per user: they use the deployment's `GITHUB_TOKEN` and write to a public repo. Members are neither shown them nor told about them. |
+| Feedback from members (#147) | Stored as `waiting_approval`. It reaches the review only after the owner approves it, is never readable through `query`, and nothing about the sender goes to GitHub. |
+| Connector use and "connect Claude" status | Per user. Only the owner's app can show the connector URL (it holds `MCP_TOKEN`); a member gets theirs with the setup link. |
+| Deployed commit and instance id | Shown to every user under Profile & settings (`GET /api/about`): the deployed commit's time, and the opaque id on an added instance. Neither is per user or secret. |
+
+The daily limit counts per user, so one person's use never takes another's. Each user's routine runs on their own
+Claude account; the Worker and D1 allowances are shared.
 
 **Trade-offs to know about**
 

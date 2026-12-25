@@ -169,8 +169,8 @@ turned off on the Coach tab) or with **Plan my climbing days** on the Coach tab.
 With the routines' API triggers set up, logging a training session starts the coach review straight away.
 When the review finishes, the issue worker (if you have one) starts too, but only when GitHub has open P0
 or P1 issues for it, and it's told to work through all of them in one run. A hangboard run counts once you
-tap Save and close with *Training session* picked; one saved as a warm-up starts nothing. Coach → Coach
-activity shows the last automatic start and can also start either routine by hand.
+tap Save and close with *Training session* picked; one saved as a warm-up starts nothing. At most 5 reviews a day
+start by themselves. Coach → Coach activity shows the last automatic start and can also start either routine by hand.
 
 **From the app (the coach review only):** on the Coach tab, *Automatic reviews* has the steps, the routine prompt
 to copy, and a form for the routine's API trigger URL and token, with a test button and a way to remove it. They
