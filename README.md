@@ -294,7 +294,7 @@ For how the pieces fit together, and the planned move to one shared database, se
 | `worker/grades.ts` | Grade parsing and conversion (boulder Font <-> V, route French <-> YDS), the ladder index and `get_overview`'s `grade_progress`; also the Log page's grade hint, the grade table and the hardest-grade chart (`src/grades.ts` is the app side) |
 | `worker/export.ts` | `GET /api/export` helpers: table list, CSV, filename |
 | `migrations/` | Schema and default timer presets (D1 strips SQL comments; column docs for `get_schema` live in `worker/schema-docs.ts`) |
-| `src/pages/` | Today, Log, Timer, Coach, History, Plan, Injuries, Benchmarks, Settings, Feedback, Grades (table), GradeProgress (hardest grade over time) |
+| `src/pages/` | Today, Log, Timer, Coach, History, Plan, Load (load next to sleep and drinks, what-if simulator), Injuries, Benchmarks, Settings, Feedback, Grades (table), GradeProgress (hardest grade over time) |
 | `src/timer.ts` | Hangboard phase sequencing, beeps, screen wake lock |
 | `demo/` | Public demo: landing page, in-browser D1 (`d1.ts`) and backend (`backend.ts`), sample data (`seed.ts`), sample coach (`coach.ts`) |
 
