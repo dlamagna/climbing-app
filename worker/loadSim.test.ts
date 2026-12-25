@@ -65,6 +65,27 @@ describe("#173 load simulator", () => {
     expect(rampLevel(simulate(inputs(20), [session(600, 10)], "session"))).toBe("fast");
   });
 
+  it("#173 judges a week against the history there really is, not the 7 days it adds", () => {
+    const week = (days: number) => simulate(inputs(days), [session(600, 10)], "week");
+    for (const days of [0, 8, 20, 21]) {
+      const current = currentLoad(inputs(days));
+      expect(week(days), `${days} days`).toMatchObject({
+        history_days: current.history_days,
+        baseline_status: current.baseline_status,
+        ratio_provisional: current.ratio_provisional,
+      });
+    }
+    for (const days of [0, 8]) {
+      expect(week(days), `${days} days`).toMatchObject({ ratio_total: null, ratio_finger: null, pct_vs_avg: { total: null, finger: null } });
+      expect(rampLevel(week(days))).toBe("unknown");
+    }
+    // Provisional history: a ramp is at most "fast".
+    for (const days of [20, 21]) expect(rampLevel(week(days)), `${days} days`).toBe("fast");
+    // The previous week is the last 7 real days: nothing to compare with until there are 7.
+    expect(week(6).pct_vs_prev_week).toEqual({ total: null, finger: null });
+    expect(week(8).pct_vs_prev_week.total).not.toBeNull();
+  });
+
   it("#173 puts sleep and drinks next to each week's load, leaving unrecorded weeks empty", () => {
     const d = inputs();
     d.checkins = [

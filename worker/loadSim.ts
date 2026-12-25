@@ -33,7 +33,26 @@ export function simulate(d: LoadInputs, sessions: readonly PlannedSession[], mod
   const at = mode === "session" ? d.today : addDays(d.today, 7);
   const added = sessions.map((s) => ({ date, type: s.type, load: s.duration_min * s.rpe }));
   const first = d.first_session_date ?? (added.length ? date : null);
-  return computeLoadStats([...d.rows, ...added], at, first, LOAD_PAGE_WEEKS);
+  const load = computeLoadStats([...d.rows, ...added], at, first, LOAD_PAGE_WEEKS);
+  return mode === "session" ? load : withRealHistory(load, currentLoad(d));
+}
+
+// The hypothetical week is computed 7 days ahead, which would count those days as history. The baseline is only as
+// good as what has been logged, so how far it can be trusted comes from today's numbers. The usual week needs no
+// correction: its window is already min(28 days, the real history).
+function withRealHistory(week: LoadStats, now: LoadStats): LoadStats {
+  const none = { total: null, finger: null };
+  const building = now.baseline_status === "building";
+  return {
+    ...week,
+    history_days: now.history_days,
+    baseline_status: now.baseline_status,
+    ratio_provisional: now.ratio_provisional,
+    ratio_total: building ? null : week.ratio_total,
+    ratio_finger: building ? null : week.ratio_finger,
+    pct_vs_avg: building ? none : week.pct_vs_avg,
+    pct_vs_prev_week: now.history_days < 7 ? none : week.pct_vs_prev_week,
+  };
 }
 
 export type RampLevel = "unknown" | "none" | "fast" | "hard";
