@@ -31,6 +31,8 @@ writeFileSync(
     name: "smoke-two-users",
     main: join(root, "worker", "index.ts"),
     compatibility_date: "2026-09-01",
+    durable_objects: { bindings: [{ name: "QUERY_COPY", class_name: "QueryCopy" }] },
+    migrations: [{ tag: "v1", new_sqlite_classes: ["QueryCopy"] }],
     d1_databases: [
       { binding: "DB", database_name: "smoke", database_id: "00000000-0000-0000-0000-000000000000", migrations_dir: join(root, "migrations") },
     ],
@@ -136,6 +138,8 @@ for (const user of users) {
     "get_report sessions": await tool(user, "get_report", { report: "sessions" }),
     "get_report benchmarks": await tool(user, "get_report", { report: "benchmarks" }),
     get_overview: await tool(user, "get_overview", { date: DATE }),
+    "query sessions": await tool(user, "query", { sql: "SELECT notes FROM main.sessions" }),
+    "query benchmarks": await tool(user, "query", { sql: 'SELECT name FROM "benchmarks"' }),
   };
   for (const [what, text] of Object.entries(reads)) {
     check(text.includes(user.mark), `${user.name}: ${what} is missing their own data`);

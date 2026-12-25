@@ -107,7 +107,8 @@ So:
 - A migration that adds default rows (such as timer presets) adds them for every user, naming `user_id`, and
   checks for existing rows per user. The presets a new user starts with are in `scripts/default-presets.json`.
 - A new table with a `user_id` also goes in `USER_TABLES` in `scripts/users.mjs`, so that export and deletion
-  cover it.
+  cover it, and in `QUERY_TABLES` or `QUERY_EXCLUDED_TABLES` in `worker/queryCopy.ts`, which decide whether the
+  `query` tool can see it.
 - D1 strips SQL comments when applying, so comments in migration files are for developers only.
 
 PRs that touch `migrations/` are always merged by hand by the maintainer.

@@ -304,7 +304,7 @@ export function annotateSchema(statements: string[]): string {
 }
 
 // Shared database (#180): these tables got a user_id column, and users is new.
-const USER_ID = "whose row it is, set by the server on every write. The app owner's rows are 1; query also returns other users' rows, so keep to user_id = 1";
+const USER_ID = "whose row it is, set by the server on every write. query holds only the climber's own rows, so there is no need to filter on it";
 for (const t of [
   "sessions", "hang_logs", "timer_presets", "injuries", "injury_updates", "plan", "coach_notes", "benchmarks",
   "climber_notes", "coach_runs", "coach_questions", "app_feedback", "connector_use", "routine_starts",

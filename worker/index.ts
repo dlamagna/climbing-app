@@ -644,4 +644,5 @@ api.get("/export", async (c) => {
 app.route("/api", api);
 
 export { FeedbackBridge } from "./feedbackBridge";
+export { QueryCopy } from "./queryCopy";
 export default app;

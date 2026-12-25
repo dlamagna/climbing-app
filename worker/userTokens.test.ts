@@ -17,7 +17,7 @@ const SECRETS = {
   ISSUE_WORKER_FIRE_TOKEN: "made-up-worker-fire-token",
 };
 const GITHUB = { GITHUB_TOKEN: "made-up-github-token", GITHUB_REPO: "test-owner/test-repo" };
-const OWNER_ONLY = ["get_schema", "list_issues", "query", "report_issue", "resolve_feedback"];
+const OWNER_ONLY = ["list_issues", "report_issue", "resolve_feedback"];
 
 type User = ReturnType<typeof addUser>;
 const OWNER = { id: 1, app: APP_TOKEN, mcp: MCP_TOKEN };

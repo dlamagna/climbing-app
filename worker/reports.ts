@@ -1,6 +1,6 @@
-// get_report (#184): fixed, parameterised reports over the requesting user's own rows. Members have this instead of
-// the free-form query tool, which reads every user's rows and is the owner's only. Every statement runs through
-// the scoped handle, and names its columns so user_id is not returned.
+// get_report (#184): fixed, parameterised reports over the requesting user's own rows, for every user, next to the
+// free-form query tool (worker/queryCopy.ts, #229). Every statement runs through the scoped handle, and names its
+// columns so user_id is not returned.
 
 import { BadRequest } from "./errors";
 import { isIsoDate } from "./injury-dates";
