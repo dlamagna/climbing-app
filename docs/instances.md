@@ -60,7 +60,8 @@ The other way to add someone: a user in your own deployment's database, with the
 ([architecture.md](architecture.md#auth)). No new Worker or database. Instances keep working until they are
 retired (#189); don't give one person both.
 
-Tell the person that as the account owner you can read everything they log, and add their identifying details to
+Tell the person that as the account owner you can read everything they log (their own Claude and yours see only
+their own rows, [query.md](query.md)), and add their identifying details to
 the `PERSONAL_DENYLIST` secret first (step 1 of [Set up a new person](#set-up-a-new-person)). Deploy your own
 copy before adding anyone, so the database is migrated and the code is up to date.
 

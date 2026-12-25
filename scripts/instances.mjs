@@ -58,7 +58,16 @@ export function instanceIds(base, databases) {
 
 // Top-level keys of wrangler.jsonc that an instance shares with the owner's Worker. An allow-list, so that
 // nothing of the owner's (GITHUB_REPO, the database id) reaches an instance by default.
-export const SHARED_KEYS = ["compatibility_date", "compatibility_flags", "workers_dev", "preview_urls", "observability"];
+export const SHARED_KEYS = [
+  "compatibility_date",
+  "compatibility_flags",
+  "workers_dev",
+  "preview_urls",
+  "observability",
+  // The query tool's Durable Object (#229). Each instance Worker has its own class and storage.
+  "durable_objects",
+  "migrations",
+];
 
 // The wrangler config of one instance. It lives in .instances/, so paths go one level up.
 export function instanceConfig(base, id, databaseId) {

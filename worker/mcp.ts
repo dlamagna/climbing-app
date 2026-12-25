@@ -6,7 +6,9 @@ import { COACH_KEY, COACH_OFF_MESSAGE, coachEnabled } from "./coachSwitch";
 import { markConnectorUsed } from "./connector";
 import { type UserEnv, type PlanEntry, addCoachNote, getProfile, insertSession, overview, resolveGym, setPlan, updateProfile } from "./db";
 import { isIsoDate } from "./injury-dates";
-import { ownerQuery, schemaSql } from "./requestDb";
+import { privateQuery } from "./privateQuery";
+import { QUERY_TABLES } from "./queryCopy";
+import { schemaSql } from "./requestDb";
 import { REPORT_TOOL } from "./reports";
 import { ISSUE_LABELS, PRIORITIES, PRIORITY_TEXT, createIssue, githubEnabled, listIssues, listMilestones } from "./github";
 import { type McpEnv, type Tool, dateSchema, isTriage, today } from "./mcp-common";
@@ -185,7 +187,8 @@ don't map onto each other. A session with max_grade but no grade has text that i
 convert_grade converts a single grade, e.g. to write the plan in the system the climber's gym uses.`;
 
 const QUERY_INSTRUCTIONS = `Use query for ad-hoc analysis (read-only SQL, SQLite dialect; call get_schema first: its column
-comments, with units and scales, come from the server code, since the database itself keeps none).`;
+comments, with units and scales, come from the server code, since the database itself keeps none). It runs on a
+private copy of the climber's own rows, with a daily limit, so prefer one query to many.`;
 
 const REPORT_INSTRUCTIONS = `Use get_report for history beyond get_overview (sessions, check-ins, load, benchmarks and more over
 any date range).`;
@@ -199,7 +202,7 @@ in start_daily_review's changes.new_feedback, with the priority the climber pick
 one); record what you did with each one with resolve_feedback.`;
 
 const instructions = (env: McpEnv) =>
-  [BASE_INSTRUCTIONS, env.isOwner ? QUERY_INSTRUCTIONS : REPORT_INSTRUCTIONS, ...(isTriage(env) ? [TRIAGE_INSTRUCTIONS] : [])].join("\n\n");
+  [BASE_INSTRUCTIONS, REPORT_INSTRUCTIONS, QUERY_INSTRUCTIONS, ...(isTriage(env) ? [TRIAGE_INSTRUCTIONS] : [])].join("\n\n");
 
 function readOnlySql(sql: string): string {
   const s = sql.trim().replace(/;\s*$/, "");
@@ -213,14 +216,15 @@ function readOnlySql(sql: string): string {
   // Feedback from other users is private until the owner approves it (#147): the connector never reads that table,
   // so unapproved or rejected text can't reach a Claude run. Approved items arrive through the review's payload.
   if (/app_feedback/i.test(s)) throw new Error("app_feedback can't be queried: feedback reaches the review through start_daily_review.");
+  // These checks are the second layer: the SQL runs on a private copy that has none of it (worker/queryCopy.ts).
   // users holds the token hashes; pragma_* functions and sqlite_* tables describe the database itself (#184).
   if (/(?<![A-Za-z0-9])(?:users(?![A-Za-z0-9])|pragma_|sqlite_)/i.test(s)) throw new Error("users, pragma_* and sqlite_* can't be queried.");
   return s;
 }
 
 const issuesEnabled = (env: McpEnv) => isTriage(env) && githubEnabled(env);
-// The owner's tools: query reads every user's rows, and get_schema is only there to write it (#184).
-const ownerOnly = (env: McpEnv) => env.isOwner;
+// The CREATE TABLE and CREATE INDEX statements of the tables query has, for get_schema.
+const SCHEMA_OF = /^\s*CREATE\s+(?:TABLE|(?:UNIQUE\s+)?INDEX\s+\S+\s+ON)\s+"?(\w+)/i;
 
 const TOOLS: Tool[] = [
   {
@@ -247,25 +251,24 @@ const TOOLS: Tool[] = [
       "The database schema: CREATE statements with a comment per column (meaning, units, scales; maintained in the server code, since D1 strips SQL comments). Use before writing SQL for `query`.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
-    enabled: ownerOnly,
     run: async (_a, env) => {
-      // Without the tables query cannot reach.
-      return annotateSchema((await schemaSql(env)).filter((sql) => !/app_feedback|^\s*CREATE TABLE\s+"?users\b/i.test(sql)));
+      // Only the tables query has.
+      return annotateSchema((await schemaSql(env)).filter((sql) => QUERY_TABLES.includes(SCHEMA_OF.exec(sql)?.[1] ?? "")));
     },
   },
   {
     name: "query",
-    description: "Run a read-only SQL query (SQLite) against the training database. Results are capped at 500 rows.",
+    description:
+      "Run a read-only SQL query (SQLite) against a private copy of the climber's own training data (get_schema has the tables). Results are capped at 500 rows and 256 KB, and there is a daily limit of queries.",
     inputSchema: {
       type: "object",
       properties: { sql: { type: "string", description: "A single SELECT or WITH statement" } },
       required: ["sql"],
     },
     annotations: { readOnlyHint: true },
-    enabled: ownerOnly,
     run: async (a, env) => {
-      const results = await ownerQuery(env, readOnlySql(a.sql));
-      return results.length > 500 ? { truncated: true, rows: results.slice(0, 500) } : results;
+      const { rows, truncated } = await privateQuery(env, readOnlySql(a.sql));
+      return truncated ? { truncated, rows } : rows;
     },
   },
   REPORT_TOOL,

@@ -69,7 +69,7 @@ gets the same 401, and deactivation takes effect on the next request. An unset s
 screen: the owner sends a private setup link, opening it stores the token on the device.
 
 **Roles.** `users.is_owner` marks the one owner (user 1); everyone else is a member (#210). Only the owner gets
-`query` and `get_schema`, the issue tools, triage, feedback approval, the issue worker, the routine triggers set
+the issue tools, triage, feedback approval, the issue worker, the routine triggers set
 as Worker secrets and the connector URL in the app (it contains `MCP_TOKEN`). On an added instance
 (`INSTANCE_ID`) its user 1 owns the data but has no issue tools, triage, approval or issue worker. A member's
 feedback is stored in the owner's rows as `waiting_approval`: they see, edit and delete only their own until it
@@ -142,23 +142,19 @@ and its parts. The goal is to remove the database cap: adding a person should co
 - Tables with surrogate keys get a `user_id` column (#180). Tables with natural keys are rebuilt so the key
   becomes `(user_id, <old key>)` (#181), so two people can each have a check-in for the same date.
 - A **scoped database handle** wraps `D1Database` and adds the user filter to every query, so the code can't
-  forget it (#182). The REST API and the MCP tools are on it and no longer use the raw database (#183, #184); the
-  one exception is the owner's `query` tool, below. The handle is `worker/scoped.ts`: `scoped(env.DB, userId)` once per
+  forget it (#182). The REST API and the MCP tools are on it and no longer use the raw database (#183, #184), and
+  `query` reads through it too. The handle is `worker/scoped.ts`: `scoped(env.DB, userId)` once per
   request; it rewrites every statement (reads see only the user's rows, writes touch only them, inserts carry
   the user's id, so `DEFAULT 1` is never relied on, #208) and refuses, when preparing, anything it cannot prove scoped (comments, comma joins, tables without `user_id`, REPLACE, ...); a differential test runs every statement the worker prepares against two users. `ScopedDb` has
   a private field, so passing a raw `D1Database` is a compile error (`worker/scoped.typecheck.ts` proves it).
   `worker/scopedGuard.test.ts` fails when a file outside the bootstrap touches `D1Database` or `env.DB`. Tests use `twoUsers()` from `worker/testkit.ts`. The REST API and the shared
   modules take the handle (#183): `worker/requestDb.ts` makes it once per request, for the token's user, and `env.db`
   carries it.
-- **Free-form SQL is the owner's only** (#184). Per-request scoped views do not isolate it: a schema-qualified
-  name reaches the real table, and `users`, `sqlite_master` and `pragma_*` stay readable (spike #213). So the
-  `query` tool (and `get_schema`, which exists to write it) is listed and runs only when the request's user has
-  `users.is_owner`; `ownerQuery` in `worker/requestDb.ts` checks it again where the raw database is read. It reads
-  every user's rows, the owner's included by `user_id = 1`, and refuses `users`, `pragma_*`, `sqlite_*`,
-  `_`-tables and `app_feedback` by name. That filter limits what the owner's Claude sees; it is not what keeps
-  members out. Members (and the owner) have `get_report` (`worker/reports.ts`): fixed, parameterised reports run
-  through the scoped handle. The issue tools, `resolve_feedback` and feedback triage in the daily review are also
-  hidden from members. The REST API decides owner-only features by the same role (`isAppOwner`).
+- **Free-form SQL runs on a private copy** (#229, [query.md](query.md)). Per-request scoped views do not isolate
+  it (spike #213), so `query` runs in a per-user Durable Object holding only that user's rows, and every user has it
+  and `get_schema`. Everyone also has `get_report` (`worker/reports.ts`): fixed, parameterised reports run through
+  the scoped handle. The issue tools, `resolve_feedback` and feedback triage in the daily review are hidden from
+  members. The REST API decides owner-only features by the same role (`isAppOwner`).
   `worker/mcpTwoUsers.test.ts` tries every MCP tool as a second user.
 - A token identifies a user (#185, see [Auth](#auth)).
 - Coach switch, routines, connector tracking and feedback are per user (#186, see

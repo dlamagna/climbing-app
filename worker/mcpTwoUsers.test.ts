@@ -3,7 +3,6 @@
 //
 // Each user connects with their own connector token (#185).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import * as requestDb from "./requestDb";
 import { SCOPED_TABLES } from "./scoped";
 import { MCP_TOKEN, addUser, polyfillTimingSafeEqual, testApp, type TestApp } from "./testkit";
 
@@ -14,7 +13,7 @@ const B = 2; // a member
 const D = "2031-03-10";
 const MARK = "alpha"; // in every piece of text the owner has
 const GITHUB = { GITHUB_TOKEN: "test-token", GITHUB_REPO: "test-owner/test-repo" };
-const OWNER_ONLY = ["get_schema", "list_issues", "query", "report_issue", "resolve_feedback"];
+const OWNER_ONLY = ["list_issues", "report_issue", "resolve_feedback"];
 
 let t: TestApp;
 let user: number;
@@ -80,9 +79,9 @@ const notFound = /not found/;
 const REPORTS = ["sessions", "checkins", "hangs", "injuries", "injury_updates", "benchmarks", "plan", "coach_notes", "daily_load", "load_by_type"];
 const ATTEMPTS: Attempt[] = [
   ["get_overview", () => ({ date: D }), "ok"],
-  ["get_schema", () => ({}), "hidden"],
-  ["query", () => ({ sql: "SELECT * FROM sessions" }), "hidden"],
-  ["query", () => ({ sql: "SELECT * FROM users" }), "hidden"],
+  ["get_schema", () => ({}), "ok"],
+  ["query", () => ({ sql: "SELECT * FROM sessions" }), "ok"],
+  ["query", () => ({ sql: "SELECT * FROM users" }), /can't be queried/],
   ["convert_grade", () => ({ grade: "6A" }), "ok"],
   ...REPORTS.map((report): Attempt => ["get_report", () => ({ report }), "ok"]),
   ["get_report", () => ({ report: "benchmarks", name: `${MARK} test` }), "ok"],
@@ -147,7 +146,7 @@ describe("a member on /mcp", () => {
     expect(await listed()).toEqual(owner.filter((n) => !OWNER_ONLY.includes(n)));
     const { instructions } = (await rpc("initialize", { protocolVersion: "2025-03-26" })).result;
     expect(instructions).toContain("get_report");
-    expect(instructions).not.toMatch(/report_issue|resolve_feedback|get_schema|\bquery\b/);
+    expect(instructions).not.toMatch(/report_issue|resolve_feedback/);
   });
 
   it("gets a review without app feedback triage", async () => {
@@ -177,16 +176,9 @@ describe("a member on /mcp", () => {
     expect(JSON.parse((await call("get_report", { report: "daily_load" })).text)).toEqual([{ date: D, sessions: 1, minutes: 30, load: 90 }]);
     expect(JSON.parse((await call("get_report", { report: "checkins" })).text)).toEqual([expect.objectContaining({ note: "B checkin" })]);
   });
-
-  it("query never runs for a member, even when called past the tool list", async () => {
-    const env = requestDb.userEnv(t.env as never, B);
-    await expect(requestDb.ownerQuery(env, "SELECT * FROM sessions")).rejects.toThrow(/owner/);
-    // an id with no users row is not the owner either
-    await expect(requestDb.ownerQuery(requestDb.userEnv(t.env as never, 99), "SELECT 1")).rejects.toThrow(/owner/);
-  });
 });
 
-describe("the owner's query and schema", () => {
+describe("the query tool's checks and schema", () => {
   it("query cannot reach users, pragma functions or sqlite tables, however it is spelled", async () => {
     for (const sql of [
       "SELECT * FROM users",
