@@ -36,6 +36,7 @@ export const TABLE_DOCS: Record<string, string> = {
   routine_starts: "starts of the coach review and issue worker routines: automatic ones when a session is logged, and Run now from the app's Coach tab",
   coach_questions: "questions Claude asks the climber (MCP ask_question); shown on the app's Coach tab until answered, skipped, expired or closed",
   benchmarks: "benchmark / test results over time",
+  gym_colors: "the colour of each gym and outdoor location in the app's History chart, given the first time the chart shows it",
   profile: "free-form facts about the climber as key/value pairs: goal, trip_date, level, availability, timezone... Not injuries: those are rows in injuries. The coach_enabled row is the app's Claude coach switch, changed only in the app",
 };
 
@@ -181,6 +182,13 @@ export const COLUMN_DOCS: Record<string, Record<string, string>> = {
     source_instance:
       "NULL = the owner's own; else who sent it, set by the server: an added instance's id (e.g. u2), or 'user:N' for member N of the shared database, whose items are stored in the owner's rows (user_id 1) and belong in that member's export and deletion",
     source_name: "display name of that sender ('Member N' for user:N); NULL for the owner's own items",
+  },
+  gym_colors: {
+    outdoor: "1 = an outdoor location, 0 = a gym",
+    gym_key: "sessions.gym in comparison form: lower case, no accents, single spaces",
+    slot: "palette position, 0 upwards in order of assignment; not a colour value",
+    created_at: CREATED_AT,
+    user_id: "whose row this is",
   },
   climber_notes: {
     id: "row id",

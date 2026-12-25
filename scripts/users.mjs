@@ -55,6 +55,7 @@ export const USER_TABLES = [
   "app_feedback",
   "connector_use",
   "routine_starts",
+  "gym_colors",
   "_routine_secrets",
 ];
 // Tables starting with "_" hold secrets: deleted with the user, never exported (as in worker/export.ts).

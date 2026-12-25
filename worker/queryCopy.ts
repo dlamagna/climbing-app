@@ -18,6 +18,7 @@ export const QUERY_TABLES: readonly string[] = [
   "coach_questions",
   "coach_runs",
   "connector_use",
+  "gym_colors",
   "hang_logs",
   "injuries",
   "injury_updates",

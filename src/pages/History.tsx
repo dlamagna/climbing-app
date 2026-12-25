@@ -2,6 +2,7 @@ import { useState } from "react";
 import { usePageState } from "../usePageState";
 import { savedToast, send, useApi } from "../api";
 import { TagList } from "../components/TagPicker";
+import { GymWeekChart } from "../components/GymWeekChart";
 import { TrainingMix } from "../components/TrainingMix";
 import { TypeWeekChart } from "../components/TypeWeekChart";
 import { Card, Chips, OverflowMenu, PageHeader } from "../components/ui";
@@ -16,7 +17,7 @@ export default function History() {
   const today = localToday();
   const from = addDays(today, -55);
   const { data, error, reload } = useApi<HistoryView>(`/history?from=${from}&to=${today}`);
-  const [chart, setChart] = usePageState<"load" | "type">("history.chart", "type");
+  const [chart, setChart] = usePageState<"load" | "type" | "gym">("history.chart", "type");
 
   if (!data) return <div className="page">{error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>}</div>;
 
@@ -47,11 +48,12 @@ export default function History() {
   return (
     <div className="page">
       <PageHeader title="History" sub="Last 8 weeks · ⋯ to edit or delete an entry" />
-      <Card title={chart === "load" ? "Weekly training load" : "Weekly hours by type"}>
+      <Card title={{ load: "Weekly training load", type: "Weekly hours by type", gym: "Weekly hours by gym" }[chart]}>
         <div className="view-toggle">
           <Chips
             options={[
               { value: "type", label: "Hours by type" },
+              { value: "gym", label: "By gym" },
               { value: "load", label: "Fingers / other" },
             ]}
             value={chart}
@@ -60,6 +62,8 @@ export default function History() {
         </div>
         {chart === "load" ? (
           <LoadChart weeks={data.load.weeks} baseline={data.load.history_days ? baselineNote(data.load) : null} />
+        ) : chart === "gym" ? (
+          <GymWeekChart weekStarts={data.load.weeks.map((w) => w.week_start)} sessions={data.sessions} colors={data.gym_colors ?? []} />
         ) : (
           <TypeWeekChart weekStarts={data.load.weeks.map((w) => w.week_start)} sessions={data.sessions} />
         )}

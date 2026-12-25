@@ -71,6 +71,15 @@ describe("#229 the private copy", () => {
     expect(JSON.stringify(rows)).not.toContain("users");
   });
 
+  it("#157 lets each of two users query only their own gym colours", async () => {
+    t.sqlite.exec(`
+      INSERT INTO gym_colors (outdoor, gym_key, slot, user_id) VALUES (0, 'alpha wall', 0, 1), (1, 'bravo crag', 0, 2);
+    `);
+    const sql = "SELECT outdoor, gym_key, slot FROM gym_colors";
+    expect((await run(1, sql)).rows).toEqual([{ outdoor: 0, gym_key: "alpha wall", slot: 0 }]);
+    expect((await run(2, sql)).rows).toEqual([{ outdoor: 1, gym_key: "bravo crag", slot: 0 }]);
+  });
+
   it("#229 keeps ids and leaves nothing behind", async () => {
     expect((await run(2, "SELECT id, rowid AS r FROM sessions")).rows).toEqual([{ id: 2, r: 2 }]);
     expect(leftovers()).toEqual([]);

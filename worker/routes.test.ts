@@ -504,6 +504,19 @@ describe("read-only views", () => {
     expect(Object.keys(only.body)).toEqual(["sessions"]);
   });
 
+  it("#157 GET /history gives each gym and crag a colour slot that stays", async () => {
+    await t.send("POST", "/api/sessions", { body: session({ gym: "Granite Loft" }) });
+    await t.send("POST", "/api/sessions", { body: session({ gym: "Far Crag", outdoor: true }) });
+    const url = `/api/history?from=2031-03-01&to=${D}`;
+    const first = (await t.send("GET", url)).body.gym_colors;
+    expect(first).toEqual([
+      { outdoor: 0, gym_key: "granite loft", slot: 0 },
+      { outdoor: 1, gym_key: "far crag", slot: 1 },
+    ]);
+    await t.send("POST", "/api/sessions", { body: session({ gym: "Boulder Barn" }) });
+    expect((await t.send("GET", url)).body.gym_colors).toEqual([...first, { outdoor: 0, gym_key: "boulder barn", slot: 2 }]);
+  });
+
   it("GET /today and /history need valid dates", async () => {
     for (const path of ["/api/today", "/api/today?date=x", "/api/history?from=2031-03-01", "/api/history?to=2031-03-01&from=x"]) {
       expect((await t.send("GET", path)).status, path).toBe(400);

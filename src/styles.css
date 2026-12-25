@@ -29,6 +29,14 @@
   --on-boulder: #101216;
   --on-fingers: #101216;
   --on-other: #101216;
+  /* Gym colours (#157). Any two places can meet, so all pairs, the grey included, are kept apart in both themes, colour
+     blindness too (src/gymColorsCss.test.ts). Six is what stays clearly apart; past that, patterns. Always shown with the name. */
+  --gym-1: #208cb0;
+  --gym-2: #8d6601;
+  --gym-3: #704fd8;
+  --gym-4: #18b14d;
+  --gym-5: #bd3770;
+  --gym-6: #d363ea;
   --radius: 14px;
   --tabbar-h: 64px;
 }
@@ -54,6 +62,12 @@
     --group-other: #6f6e69;
     --on-rope: #ffffff;
     --on-other: #ffffff;
+    --gym-1: #5cb6ef;
+    --gym-2: #cba347;
+    --gym-3: #4b42e1;
+    --gym-4: #28930d;
+    --gym-5: #fa63a3;
+    --gym-6: #861a7b;
   }
 }
 
@@ -78,6 +92,12 @@
   --group-other: #6f6e69;
   --on-rope: #ffffff;
   --on-other: #ffffff;
+  --gym-1: #5cb6ef;
+  --gym-2: #cba347;
+  --gym-3: #4b42e1;
+  --gym-4: #28930d;
+  --gym-5: #fa63a3;
+  --gym-6: #861a7b;
 }
 
 * {
@@ -772,6 +792,40 @@ button {
 .swatch.g,
 .seg.g {
   background: var(--g);
+}
+.gym-1 {
+  --gym: var(--gym-1);
+}
+.gym-2 {
+  --gym: var(--gym-2);
+}
+.gym-3 {
+  --gym: var(--gym-3);
+}
+.gym-4 {
+  --gym: var(--gym-4);
+}
+.gym-5 {
+  --gym: var(--gym-5);
+}
+.gym-6 {
+  --gym: var(--gym-6);
+}
+.gym-none {
+  --gym: var(--group-other);
+}
+.swatch[class*="gym-"],
+.seg[class*="gym-"] {
+  background-color: var(--gym);
+}
+/* Past six places the hues repeat, striped, so two places never look the same. */
+.swatch.gym-stripes,
+.seg.gym-stripes {
+  background-image: repeating-linear-gradient(45deg, transparent 0 3px, var(--surface) 3px 5px);
+}
+.swatch.gym-bars,
+.seg.gym-bars {
+  background-image: repeating-linear-gradient(0deg, transparent 0 3px, var(--surface) 3px 5px);
 }
 .legend.wrap {
   flex-wrap: wrap;

@@ -153,6 +153,33 @@ test("shows which build the app is talking to under Profile & settings", async (
   await expect(page.getByText("Version of 2031-02-27 23:06 UTC")).toBeVisible();
 });
 
+test("shows hours per gym and crag in History", async ({ page, request }) => {
+  const today = new Date().toISOString().slice(0, 10); // the browser runs in UTC
+  const headers = { Authorization: `Bearer ${APP_TOKEN}` };
+  for (const data of [
+    { gym: "Granite Loft", duration_min: 90 },
+    { gym: "Far Crag", outdoor: true, duration_min: 30 },
+  ]) {
+    const res = await request.post("/api/sessions", { headers, data: { date: today, type: "boulder", rpe: 5, ...data } });
+    expect(res.ok()).toBeTruthy();
+  }
+
+  await page.goto("/#/history");
+  await page.getByRole("radio", { name: "By gym" }).click();
+  await expect(page.getByRole("heading", { name: "Weekly hours by gym" })).toBeVisible();
+  const rows = page.getByRole("list", { name: "Time per gym or crag that week" }).getByRole("listitem");
+  await expect(rows.filter({ hasText: "Granite Loft" })).toContainText("1h 30m");
+  await expect(rows.filter({ hasText: "Far Crag (outdoor)" })).toContainText("30m");
+  // Each bar says what it is made of, not only its total.
+  await expect(page.getByRole("listitem", { name: /^Week of .*Granite Loft 1h 30m, Far Crag \(outdoor\) 30m$/ })).toBeVisible();
+  // Two places, two colours, in both themes.
+  const colour = (name: string) => rows.filter({ hasText: name }).locator(".swatch").evaluate((e) => getComputedStyle(e).backgroundColor);
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    expect(await colour("Granite Loft")).not.toBe(await colour("Far Crag"));
+  }
+});
+
 test("shows the Load page and simulates a session and a week without saving them (#173)", async ({ page, request }) => {
   const auth = { Authorization: `Bearer ${APP_TOKEN}` };
   const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10); // the tests run in UTC

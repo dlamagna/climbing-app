@@ -103,6 +103,7 @@ function fill(id, tag) {
   ins("INSERT INTO connector_use (id, user_id) VALUES (1, ?)", id);
   ins("INSERT INTO routine_starts (routine, started_by, status, user_id) VALUES ('review', 'app', 'started', ?)", id);
   ins("INSERT INTO _routine_secrets (routine, url, token, user_id) VALUES ('review', 'https://routine.example', ?, ?)", `secret-${tag}`, id);
+  ins("INSERT INTO gym_colors (outdoor, gym_key, slot, user_id) VALUES (0, ?, 0, ?)", tag, id);
 }
 // Feedback a member sent: kept in the owner's rows (worker/sharedFeedback.ts).
 const memberFeedback = (id, text) =>

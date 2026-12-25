@@ -113,7 +113,8 @@ Tables fall into two groups, which matters for the multi-user change below:
   routine_starts.
 - **Natural keys**: `checkins` (the date), `profile` (the key), `connector_use` (`id`, always 1) and
   `_routine_secrets` (the routine), now keyed `(user_id, <old key>)` (#181); and the unique `client_id` and
-  `topic` indexes, now per user. Two users would otherwise collide on these.
+  `topic` indexes, now per user. Two users would otherwise collide on these. `gym_colors` (#157), added later,
+  is keyed `(user_id, outdoor, gym_key)`.
 
 ## Several people today: one Worker and one database each
 
