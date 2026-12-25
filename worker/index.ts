@@ -9,6 +9,7 @@ import {
   history,
   insertSession,
   knownGyms,
+  loadPageView,
   loadStats,
   moveCheckin,
   resolveGym,
@@ -193,6 +194,9 @@ api.get("/history", async (c) => {
   const [h, load, colors] = await Promise.all([history(c.var.env.db, from, to), loadStats(c.var.env.db, to, 8), gymColors(c.var.env.db)]);
   return c.json({ ...h, load, gym_colors: colors });
 });
+
+// The Load page (#173). Read-only: its what-if simulator runs in the app and saves nothing.
+api.get("/load", async (c) => c.json(await loadPageView(c.var.env.db, dateParam(c, "date"))));
 
 // Weigh-ins from check-ins over a range, oldest first (bodyweight chart on the Benchmarks page).
 api.get("/weights", async (c) => {
@@ -649,4 +653,5 @@ api.get("/export", async (c) => {
 app.route("/api", api);
 
 export { FeedbackBridge } from "./feedbackBridge";
+export { QueryCopy } from "./queryCopy";
 export default app;

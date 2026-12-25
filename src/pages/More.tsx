@@ -10,6 +10,7 @@ const COACH_LINK = { href: "#/coach", title: "Coach", sub: "Notes, questions and
 
 const links = (coach: boolean) => [
   { href: "#/plan", title: "Plan", sub: coach ? "Upcoming sessions (Claude can write these)" : "Upcoming sessions" },
+  { href: "#/load", title: "Load", sub: "Training load next to sleep and drinks, and what-if sessions" },
   { href: "#/injuries", title: "Injuries", sub: "Report one - adds a daily pain check until it's healed" },
   { href: "#/benchmarks", title: "Benchmarks", sub: "Test results and bodyweight over time" },
   { href: "#/grades", title: "Grade table", sub: "Font and V for boulders, French and YDS for routes" },

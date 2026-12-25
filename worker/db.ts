@@ -14,6 +14,7 @@ import { climbingDaysContext, currentClimbingDays, ensureWeeklyQuestion, lastRun
 import { COACH_KEY, coachEnabled } from "./coachSwitch";
 import { connectorUsed } from "./connector";
 import { FINGER_TYPES, addDays, computeLoadStats, loadWindow, mondayOf, type LoadRow } from "./load";
+import { LOAD_PAGE_WEEKS, type LoadInputs } from "./loadSim";
 import { CLIMB_DAYS_AHEAD } from "./coachTopics";
 import { type GradedSession, gradeProgress, parseGrade } from "./grades";
 import { allColumns } from "./partial";
@@ -288,12 +289,29 @@ export async function activeInjuries(db: ScopedDb) {
 
 // Training load stats (7-day vs previous 28 days, with a cold-start baseline); see worker/load.ts.
 export async function loadStats(db: ScopedDb, today: string, weeks = 6) {
+  const { rows, first } = await loadRows(db, today, weeks);
+  return computeLoadStats(rows, today, first, weeks);
+}
+
+// What computeLoadStats reads for `weeks` weeks ending today.
+async function loadRows(db: ScopedDb, today: string, weeks: number) {
   const { from, to } = loadWindow(today, weeks);
   const [rows, first] = await Promise.all([
     all<LoadRow>(db, "SELECT date, type, duration_min * rpe AS load, tags FROM sessions WHERE date BETWEEN ? AND ?", from, to),
     db.prepare("SELECT MIN(date) AS first FROM sessions WHERE date <= ?").bind(today).first<{ first: string | null }>(),
   ]);
-  return computeLoadStats(rows, today, first?.first ?? null, weeks);
+  return { rows, first: first?.first ?? null };
+}
+
+// The Load page (#173): the inputs rather than the numbers, so the app can run computeLoadStats on them with
+// hypothetical sessions added (worker/loadSim.ts), plus the check-ins' sleep and drinks for the same weeks.
+export async function loadPageView(db: ScopedDb, today: string): Promise<LoadInputs> {
+  const { from } = loadWindow(today, LOAD_PAGE_WEEKS);
+  const [load, checkins] = await Promise.all([
+    loadRows(db, today, LOAD_PAGE_WEEKS),
+    all<WeekCheckin>(db, "SELECT date, sleep_hours, sleep_quality, drinks FROM checkins WHERE date BETWEEN ? AND ? ORDER BY date", from, today),
+  ]);
+  return { today, rows: load.rows, first_session_date: load.first, checkins };
 }
 
 export const sessionsBetween = (db: ScopedDb, from: string, to: string) =>

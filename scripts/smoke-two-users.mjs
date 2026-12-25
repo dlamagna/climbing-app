@@ -31,6 +31,8 @@ writeFileSync(
     name: "smoke-two-users",
     main: join(root, "worker", "index.ts"),
     compatibility_date: "2026-09-01",
+    durable_objects: { bindings: [{ name: "QUERY_COPY", class_name: "QueryCopy" }] },
+    migrations: [{ tag: "v1", new_sqlite_classes: ["QueryCopy"] }],
     d1_databases: [
       { binding: "DB", database_name: "smoke", database_id: "00000000-0000-0000-0000-000000000000", migrations_dir: join(root, "migrations") },
     ],
@@ -136,6 +138,8 @@ for (const user of users) {
     "get_report sessions": await tool(user, "get_report", { report: "sessions" }),
     "get_report benchmarks": await tool(user, "get_report", { report: "benchmarks" }),
     get_overview: await tool(user, "get_overview", { date: DATE }),
+    "query sessions": await tool(user, "query", { sql: "SELECT notes FROM main.sessions" }),
+    "query benchmarks": await tool(user, "query", { sql: 'SELECT name FROM "benchmarks"' }),
   };
   for (const [what, text] of Object.entries(reads)) {
     check(text.includes(user.mark), `${user.name}: ${what} is missing their own data`);
@@ -148,6 +152,31 @@ for (const user of users) {
   check((await status("/mcp", user.app)) === 401, `${user.name}: the connector accepted an app token`);
   check((await status("/api/today?date=" + DATE, user.mcp)) === 401, `${user.name}: the app API accepted a connector token`);
 }
+
+// A query that fails while running keeps the day's read budget, on the real runtime too (#229); only its sender's.
+const rawQuery = async (user, sql) => {
+  const body = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "query", arguments: { sql } } };
+  return JSON.parse((await request("/mcp", user.mcp, { method: "POST", body })).text).result;
+};
+const overflow = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3) SELECT sum(9223372036854775807) FROM n";
+for (const sql of [
+  "SELECT nope FROM sessions",
+  "SELECT count(count(*)) FROM sessions",
+  "SELECT 1, 2 UNION SELECT 1",
+  "SELECT notes FROM sessions HAVING 1",
+  "SELECT '",
+  "SELECT (1, 2)",
+  "SELECT notes FROM sessions ORDER BY 7",
+  "SELECT * FROM sessions a JOIN sessions b USING (nope)",
+  "SELECT row_number() FROM sessions WHERE row_number() OVER () > 0",
+]) {
+  check((await rawQuery(member, sql)).isError, `did not fail: ${sql}`);
+  const next = await rawQuery(member, "SELECT 1");
+  check(!next.isError, `a statement that does not compile used up the day: ${sql}: ${next.content[0].text}`);
+}
+check((await rawQuery(member, overflow)).content[0].text.includes("overflow"), "the overflow query did not fail while running");
+check((await rawQuery(member, "SELECT 1")).content[0].text.includes("Daily query limit"), "a failed query was not charged");
+check(!(await rawQuery(owner, "SELECT 1")).isError, "one user's read budget stopped the other");
 
 d1("execute", "DB", "--command", "UPDATE users SET active = 0 WHERE id = 2");
 check((await status(`/api/today?date=${DATE}`, member.app)) === 401, "a deactivated user's app token still works");

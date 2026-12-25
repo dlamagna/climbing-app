@@ -91,6 +91,7 @@ const ATTEMPTS: Attempt[] = [
   ["GET /api/today", () => `/today?date=${D}`, undefined, 200],
   ["GET /api/history", () => `/history?from=2031-03-01&to=${D}`, undefined, 200],
   ["GET /api/history", () => `/history?from=2031-03-01&to=${D}&only=sessions`, undefined, 200],
+  ["GET /api/load", () => `/load?date=${D}`, undefined, 200],
   ["GET /api/weights", () => `/weights?from=2031-03-01&to=${D}`, undefined, 200],
   ["GET /api/checkins/:date", () => `/checkins/${D}`, undefined, 404],
   ["DELETE /api/checkins/:date", () => `/checkins/${D}`, undefined, 200],
@@ -203,6 +204,18 @@ describe("a second user", () => {
     expect((await ok(send("GET", "/export"))).tables.gym_colors).toHaveLength(1);
     user = A;
     expect((await ok(send("GET", url))).gym_colors).toEqual(first);
+  });
+
+  it("gets only its own sessions and check-ins on the load page", async () => {
+    const theirs = await ok(send("GET", `/load?date=${D}`));
+    expect(theirs.rows).not.toEqual([]);
+    expect(theirs.checkins).not.toEqual([]);
+    user = B;
+    expect(await ok(send("GET", `/load?date=${D}`))).toEqual({ today: D, rows: [], first_session_date: null, checkins: [] });
+    await ok(send("POST", "/sessions", session({ duration_min: 10, rpe: 2 })));
+    const own = await ok(send("GET", `/load?date=${D}`));
+    expect(own.rows).toEqual([{ date: D, type: "boulder", load: 20, tags: null }]);
+    expect(own.first_session_date).toBe(D);
   });
 
   it("can use the same Idempotency-Keys without colliding, and a replay still stores nothing twice", async () => {

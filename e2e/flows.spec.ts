@@ -179,3 +179,43 @@ test("shows hours per gym and crag in History", async ({ page, request }) => {
     expect(await colour("Granite Loft")).not.toBe(await colour("Far Crag"));
   }
 });
+
+test("shows the Load page and simulates a session and a week without saving them (#173)", async ({ page, request }) => {
+  const auth = { Authorization: `Bearer ${APP_TOKEN}` };
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10); // the tests run in UTC
+  // Made up: an hour of bouldering at effort 5 every other day for six weeks.
+  for (let n = 1; n <= 41; n += 2) {
+    const res = await request.post("/api/sessions", { headers: auth, data: { date: daysAgo(n), type: "boulder", duration_min: 60, rpe: 5 } });
+    expect(res.ok()).toBeTruthy();
+  }
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/") && r.method() !== "GET" && !r.url().includes("/api/profile")) writes.push(`${r.method()} ${r.url()}`);
+  });
+
+  await page.goto("/#/more");
+  await page.getByRole("link", { name: /^Load/ }).click();
+  await expect(page.getByRole("heading", { name: "Load", exact: true })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Training load" }).getByRole("listitem")).toHaveCount(8);
+  await expect(page.getByRole("list", { name: "Drinks, total" })).toBeVisible();
+
+  const result = page.getByRole("region", { name: "What-if result" });
+  await expect(result).toContainText("Fast ramp"); // 90 min at effort 6 on top of three sessions this week
+  // A long, very hard session today.
+  const stepper = page.locator(".field", { has: page.getByText("Minutes", { exact: true }) });
+  for (let i = 0; i < 10; i++) await stepper.getByRole("button", { name: "Increase" }).click();
+  await page.getByRole("radio", { name: "10", exact: true }).click();
+  await expect(result).toContainText("Hard ramp");
+
+  await page.getByRole("radio", { name: "A week" }).click();
+  await expect(result).toContainText("Add the sessions of a week");
+  await page.getByRole("button", { name: "Add to week" }).click();
+  await expect(page.getByRole("list", { name: "Sessions in the week" }).getByRole("listitem")).toHaveCount(1);
+  await expect(result).toContainText("Hard ramp");
+  await page.getByRole("button", { name: "Remove session 1" }).click();
+  await expect(result).toContainText("Add the sessions of a week");
+
+  expect(writes).toEqual([]);
+  const history = await request.get(`/api/history?from=${daysAgo(60)}&to=${daysAgo(0)}&only=sessions`, { headers: auth });
+  expect((await history.json()).sessions).toHaveLength(21);
+});

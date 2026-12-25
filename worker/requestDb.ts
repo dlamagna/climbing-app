@@ -3,13 +3,15 @@
 // The request's user is the one its token belongs to (#185).
 import { hashToken, isPlaceholder, tokenMatches } from "./auth";
 import { isOwnerInstance } from "./instance";
+import { QUERY_TABLES, type CopyTable, type QueryCopy } from "./queryCopy";
 import { SCOPED_TABLES, type ScopedDb, scoped } from "./scoped";
 import type { FeedbackService } from "./sharedFeedback";
-import { type TokenKind, type User, getUser, isOwnerUser, userByTokenHash } from "./users";
+import { type TokenKind, type User, getUser, userByTokenHash } from "./users";
 
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
+  QUERY_COPY?: DurableObjectNamespace<QueryCopy>; // where the query tool's SQL runs (#229)
   APP_TOKEN?: string;
   MCP_TOKEN?: string;
   GITHUB_TOKEN?: string; // optional, enables the issue tools (see worker/github.ts)
@@ -57,20 +59,18 @@ export const isAppOwner = (env: UserEnv): boolean => env.isOwner && isOwnerInsta
 /** The owner's handle, for the one thing a member writes there: their feedback (worker/sharedFeedback.ts). */
 export const ownerDb = (env: Env): ScopedDb => scoped(env.DB, OWNER_ID);
 
-/** Whether the request's user is the owner (users.is_owner). No users row means no. */
-export const isOwnerRequest = async (env: UserEnv): Promise<boolean> => isOwnerUser(await getUser(env.DB, env.db.userId));
-
-/** SQL written by Claude for the MCP query tool. It reads every user's rows, so only the owner's requests run it. */
-export async function ownerQuery(env: UserEnv, sql: string): Promise<Record<string, unknown>[]> {
-  if (!(await isOwnerRequest(env))) throw new Error("query is only for the app's owner, use get_report");
-  return (await env.DB.prepare(sql).all<Record<string, unknown>>()).results;
-}
-
 /** A table's columns, for a CSV header even when the user has no rows. The name must be one of SCOPED_TABLES. */
 export async function tableColumns(env: Env, table: string): Promise<string[]> {
   if (!SCOPED_TABLES.includes(table)) throw new Error(`unknown table ${table}`);
   const { results } = await env.DB.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>();
   return results.map((col) => col.name);
+}
+
+/** A table's columns with their declared types, from the live schema, for the query tool's copy (#229). */
+export async function tableLayout(env: Env, table: string): Promise<CopyTable["columns"]> {
+  if (!QUERY_TABLES.includes(table)) throw new Error(`unknown table ${table}`);
+  const { results } = await env.DB.prepare(`PRAGMA table_info(${table})`).all<{ name: string; type: string; pk: number }>();
+  return results.map((c) => ({ name: c.name, type: c.type, pk: c.pk > 0 }));
 }
 
 /** The CREATE statements of the schema, for get_schema. The schema holds no user rows. */

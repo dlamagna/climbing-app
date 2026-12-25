@@ -238,6 +238,9 @@ describe("a timer run and its session, paired by client key", () => {
 // --- item 5: the same keys from two users ------------------------------------------------------------
 
 describe("the same Idempotency-Key from two users", () => {
+  // A replay in a later second would change checkins.updated_at, which is not what is tested here.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
+  afterEach(() => void vi.useRealTimers());
   const text = (who: User) => (who === A ? MARK : "bravo");
   // Each keyed write of the app, including those that derive further keys from the one sent.
   const WRITES: [string, string, (who: User) => unknown][] = [

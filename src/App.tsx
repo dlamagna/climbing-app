@@ -10,6 +10,7 @@ import GradeProgress from "./pages/GradeProgress";
 import Grades from "./pages/Grades";
 import History from "./pages/History";
 import Injuries from "./pages/Injuries";
+import Load from "./pages/Load";
 import Log from "./pages/Log";
 import More from "./pages/More";
 import Plan from "./pages/Plan";
@@ -42,6 +43,7 @@ const ROUTES: Record<string, ComponentType> = {
   more: More,
   plan: Plan,
   injuries: Injuries,
+  load: Load,
   benchmarks: Benchmarks,
   settings: Settings,
   feedback: Feedback,
@@ -49,7 +51,7 @@ const ROUTES: Record<string, ComponentType> = {
   "grade-progress": GradeProgress,
 };
 
-const MORE_ROUTES = ["more", "plan", "injuries", "benchmarks", "settings", "feedback", "grades", "grade-progress"];
+const MORE_ROUTES = ["more", "plan", "load", "injuries", "benchmarks", "settings", "feedback", "grades", "grade-progress"];
 
 const currentPath = () => location.hash.replace(/^#\/?/, "");
 

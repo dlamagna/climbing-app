@@ -5,6 +5,7 @@ import initSqlJs, { type Database } from "sql.js";
 import wasmUrl from "sql.js/dist/sql-wasm-browser.wasm?url";
 import { localToday, addDays } from "../src/dates";
 import { DemoD1 } from "./d1";
+import { demoCopyStorage } from "./queryCopy";
 import { seed } from "./seed";
 import { getMeta, loadBytes, saveBytes, setMeta } from "./store";
 
@@ -30,6 +31,9 @@ const ctx = {
   props: {},
 };
 const loadWorker = import.meta.glob<{ default: WorkerApp }>("../worker/index.ts");
+
+// The query tool's Durable Object class, loaded the same way and for the same reason as the worker.
+const loadQueryCopy = import.meta.glob<{ QueryCopy: new (ctx: unknown, env: unknown) => object }>("../worker/queryCopy.ts");
 
 // Cloudflare-only API the worker uses to compare tokens.
 const subtle = crypto.subtle as SubtleCrypto & { timingSafeEqual?: (a: ArrayBufferView, b: ArrayBufferView) => boolean };
@@ -90,7 +94,9 @@ export async function startBackend(): Promise<DemoBackend> {
     await fresh();
   }
 
-  const env = () => ({ DB: d1, APP_TOKEN: DEMO_TOKEN, MCP_TOKEN: DEMO_TOKEN });
+  const { QueryCopy } = await loadQueryCopy["../worker/queryCopy.ts"]();
+  const copy = new QueryCopy({ storage: demoCopyStorage(new SQL.Database()) }, {}); // the demo has one user
+  const env = () => ({ DB: d1, APP_TOKEN: DEMO_TOKEN, MCP_TOKEN: DEMO_TOKEN, QUERY_COPY: { getByName: () => copy } });
   let rpcId = 0;
 
   return {

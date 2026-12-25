@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { vi } from "vitest";
 import app from "./index";
+import { type CopyStorage, QueryCopy } from "./queryCopy";
 import { type ScopedDb, scoped } from "./scoped";
 
 export const APP_TOKEN = "a".repeat(32);
@@ -72,6 +73,54 @@ export function migratedSqlite(): DatabaseSync {
   return db;
 }
 
+// A Durable Object's SQLite storage over node:sqlite, standing in for the query tool's copy (#229).
+export function copyStorage() {
+  const db = new DatabaseSync(":memory:");
+  const values = new Map<string, unknown>();
+  const storage: CopyStorage = {
+    sql: {
+      exec(query, ...bindings) {
+        const statement = db.prepare(query);
+        const columnNames = statement.columns().map((c) => c.name);
+        const rows = statement.all(...(bindings as SQLInputValue[])).map((row) => columnNames.map((n) => (row as any)[n]));
+        return { columnNames, raw: () => rows, rowsRead: rows.length };
+      },
+    },
+    kv: {
+      get: <T>(key: string) => structuredClone(values.get(key)) as T | undefined,
+      put: (key, value) => void values.set(key, structuredClone(value)),
+    },
+    transactionSync(closure) {
+      db.exec("BEGIN");
+      try {
+        const out = closure();
+        db.exec("COMMIT");
+        return out;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
+    sync: async () => undefined,
+  };
+  return { db, values, storage };
+}
+
+// The QUERY_COPY namespace: one QueryCopy per name, each with a database of its own.
+export function copyNamespace() {
+  const objects = new Map<string, QueryCopy & { fake: ReturnType<typeof copyStorage> }>();
+  const getByName = (name: string) => {
+    let object = objects.get(name);
+    if (!object) {
+      const fake = copyStorage();
+      object = Object.assign(new QueryCopy({ storage: fake.storage } as never, {}), { fake });
+      objects.set(name, object);
+    }
+    return object;
+  };
+  return { objects, getByName };
+}
+
 // A member of the shared database with their own made-up app and connector tokens, stored as the worker expects
 // them: the SHA-256 of the token in hex.
 export function addUser(db: DatabaseSync, id: number, active = true) {
@@ -107,7 +156,7 @@ export function testApp(extraEnv: Record<string, unknown> = {}): TestApp {
     outbound.push({ url: String(url), init });
     return new Response(JSON.stringify({ claude_code_session_url: "https://claude.example/session/abc" }), { status: 200 });
   });
-  const env: Record<string, unknown> = { DB: d1Over(sqlite), APP_TOKEN, MCP_TOKEN, ...extraEnv };
+  const env: Record<string, unknown> = { DB: d1Over(sqlite), APP_TOKEN, MCP_TOKEN, QUERY_COPY: copyNamespace(), ...extraEnv };
   const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} } as unknown as ExecutionContext;
   return {
     sqlite,
