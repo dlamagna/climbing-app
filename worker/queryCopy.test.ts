@@ -22,6 +22,7 @@ import { MCP_TOKEN, addUser, copyNamespace, migratedSqlite, polyfillTimingSafeEq
 
 beforeAll(polyfillTimingSafeEqual);
 
+const DAY = "2031-03-10"; // the day the fake clock is on
 let t: TestApp;
 let copies: ReturnType<typeof copyNamespace>;
 
@@ -99,9 +100,9 @@ describe("#229 the private copy", () => {
     const copy = copies.getByName("user:1");
     const bad = table(3);
     bad.rows[2] = [1]; // a duplicate id fails after two rows are in
-    await expect(copy.run([bad], "SELECT * FROM plan")).rejects.toThrow(/UNIQUE/);
+    await expect(copy.run([bad], "SELECT * FROM plan", DAY)).rejects.toThrow(/UNIQUE/);
     expect(leftovers()).toEqual([]);
-    expect((await copy.run([table(1)], "SELECT * FROM plan")).rows).toEqual([{ id: 1 }]);
+    expect((await copy.run([table(1)], "SELECT * FROM plan", DAY)).rows).toEqual([{ id: 1 }]);
   });
 
   it("#229 a D1 error is an error: the SQL never runs on the shared database", async () => {
@@ -143,9 +144,9 @@ describe("#229 the private copy", () => {
 
   it("#229 limits the rows copied and the rows read per day", async () => {
     const copy = copies.getByName("user:9");
-    await copy.run([table(MAX_COPIED_ROWS_PER_DAY)], "SELECT COUNT(*) FROM plan");
-    await expect(copy.run([table(1)], "SELECT 1")).rejects.toThrow(/too many rows copied/);
-    await expect(copy.run([], "SELECT 1")).resolves.toBeDefined();
+    await copy.run([table(MAX_COPIED_ROWS_PER_DAY)], "SELECT COUNT(*) FROM plan", DAY);
+    await expect(copy.run([table(1)], "SELECT 1", DAY)).rejects.toThrow(/too many rows copied/);
+    await expect(copy.run([], "SELECT 1", DAY)).resolves.toBeDefined();
 
     const reader = copies.getByName("user:10");
     reader.fake.values.set("usage", { day: "2031-03-10", queries: 0, copied: 0, read: MAX_READ_ROWS_PER_DAY });
@@ -163,7 +164,7 @@ describe("#229 the private copy", () => {
     const SQL = await initSqlJs();
     const db = new SQL.Database();
     const copy = new QueryCopy({ storage: demoCopyStorage(db) } as never, {});
-    for (let i = 0; i < 2; i++) expect((await copy.run([table(2)], "SELECT id FROM plan")).rows).toEqual([{ id: 1 }, { id: 2 }]);
+    for (let i = 0; i < 2; i++) expect((await copy.run([table(2)], "SELECT id FROM plan", DAY)).rows).toEqual([{ id: 1 }, { id: 2 }]);
     expect(db.exec("SELECT name FROM sqlite_master")).toEqual([]);
   });
 
@@ -191,18 +192,51 @@ describe("#229 the private copy", () => {
     expect(used(1).read).toBe(1); // settled to what it read
   });
 
+  const COMPILE_ERRORS = [
+    "SELECT nothing FROM sessions",
+    "SELECT * FROM nowhere",
+    "SELECT nope()",
+    "SELECT FROM",
+    "SELECT count(count(*)) FROM sessions",
+    "SELECT 1, 2 UNION SELECT 1",
+    "SELECT notes FROM sessions HAVING 1",
+    "SELECT '",
+    "SELECT (1, 2)",
+    "SELECT notes FROM sessions ORDER BY 7",
+    "SELECT * FROM sessions a JOIN sessions b USING (nothing)",
+    "SELECT row_number() FROM sessions WHERE row_number() OVER () > 0",
+  ];
+
   it("#229 a statement that does not compile costs a small fixed charge", async () => {
-    for (const sql of ["SELECT nothing FROM sessions", "SELECT * FROM nowhere", "SELECT nope()", "SELECT FROM"]) {
-      await expect(run(1, sql), sql).rejects.toThrow();
-    }
-    expect(used(1).read).toBe(4 * FAILED_QUERY_ROWS);
+    for (const sql of COMPILE_ERRORS) await expect(run(1, sql), sql).rejects.toThrow();
+    expect(used(1).read).toBe(COMPILE_ERRORS.length * FAILED_QUERY_ROWS);
+  });
+
+  it("#229 a call that reserved yesterday is refused, not answered from an old allowance", async () => {
+    vi.setSystemTime(Date.parse("2031-03-10T23:59:59Z"));
+    const copy = copies.getByName("user:1");
+    const { day } = await copy.reserve();
+    vi.setSystemTime(Date.parse("2031-03-11T00:00:00Z"));
+    await expect(copy.run([table(1)], "SELECT * FROM plan", day)).rejects.toThrow(/try again/);
+  });
+
+  it("#229 a statement that runs past midnight is settled against the day that was charged", async () => {
+    vi.setSystemTime(Date.parse("2031-03-10T23:59:59Z"));
+    const copy = copies.getByName("user:1");
+    const exec = copy.fake.storage.sql.exec.bind(copy.fake.storage.sql);
+    copy.fake.storage.sql.exec = (sql, ...bindings) => {
+      if (sql === "SELECT 1") vi.setSystemTime(Date.parse("2031-03-11T00:00:01Z"));
+      return exec(sql, ...bindings);
+    };
+    await run(1, "SELECT 1");
+    expect(copy.fake.values.get("usage")).toMatchObject({ day: "2031-03-10", read: 1 });
   });
 
   it("#229 a failure before the statement runs is not charged as read", async () => {
     const copy = copies.getByName("user:1");
     const bad = table(2);
     bad.rows[1] = [1];
-    await expect(copy.run([bad], "SELECT * FROM plan")).rejects.toThrow(/UNIQUE/);
+    await expect(copy.run([bad], "SELECT * FROM plan", DAY)).rejects.toThrow(/UNIQUE/);
     expect(used(1).read).toBe(0);
   });
 

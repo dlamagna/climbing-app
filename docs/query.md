@@ -49,7 +49,9 @@ cap a join, and CPU time does not track rows read. Judging statements by parsing
 What is bounded is repetition. The rest of the day's read budget is charged before a statement runs and replaced by
 what it read when it succeeds. One that fails while running, or is stopped by the runtime, keeps the whole charge, so
 `query` is over for that user until 00:00 UTC. One that does not compile (an unknown column, a syntax error) is
-charged 1,000 rows.
+charged 1,000 rows: the copy runs `EXPLAIN` on each statement first, which compiles it without reading a row. A call
+that is still being prepared at 00:00 UTC is refused and can be repeated; one already running is counted on the day it
+began.
 
 - The copy has no indexes and no constraints, so a large join is slower than on D1.
 - A query whose tables hold more than 20,000 of the user's rows is always refused; it is never silently cut short.

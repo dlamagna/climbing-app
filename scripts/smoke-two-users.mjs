@@ -159,8 +159,21 @@ const rawQuery = async (user, sql) => {
   return JSON.parse((await request("/mcp", user.mcp, { method: "POST", body })).text).result;
 };
 const overflow = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3) SELECT sum(9223372036854775807) FROM n";
-check((await rawQuery(member, "SELECT nothing FROM sessions")).isError, "a query of an unknown column did not fail");
-check(!(await rawQuery(member, "SELECT 1")).isError, "a query that did not compile used up the day");
+for (const sql of [
+  "SELECT nope FROM sessions",
+  "SELECT count(count(*)) FROM sessions",
+  "SELECT 1, 2 UNION SELECT 1",
+  "SELECT notes FROM sessions HAVING 1",
+  "SELECT '",
+  "SELECT (1, 2)",
+  "SELECT notes FROM sessions ORDER BY 7",
+  "SELECT * FROM sessions a JOIN sessions b USING (nope)",
+  "SELECT row_number() FROM sessions WHERE row_number() OVER () > 0",
+]) {
+  check((await rawQuery(member, sql)).isError, `did not fail: ${sql}`);
+  const next = await rawQuery(member, "SELECT 1");
+  check(!next.isError, `a statement that does not compile used up the day: ${sql}: ${next.content[0].text}`);
+}
 check((await rawQuery(member, overflow)).content[0].text.includes("overflow"), "the overflow query did not fail while running");
 check((await rawQuery(member, "SELECT 1")).content[0].text.includes("Daily query limit"), "a failed query was not charged");
 check(!(await rawQuery(owner, "SELECT 1")).isError, "one user's read budget stopped the other");

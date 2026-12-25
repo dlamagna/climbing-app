@@ -10,7 +10,7 @@ export async function privateQuery(env: UserEnv, sql: string): Promise<QueryResu
   if (!env.QUERY_COPY) throw new Error("query is not available on this deployment");
   // Chosen from the authenticated user id, never from anything in the request's arguments.
   const copy = env.QUERY_COPY.getByName(`user:${env.db.userId}`);
-  const allowance = await copy.reserve();
+  const { day, allowance } = await copy.reserve();
 
   const names = QUERY_TABLES.filter((t) => named(sql, t));
   const layouts = await Promise.all(names.map((t) => tableLayout(env, t)));
@@ -24,5 +24,5 @@ export async function privateQuery(env: UserEnv, sql: string): Promise<QueryResu
     columns: layouts[i],
     rows: results[i].results.map((row) => layouts[i].map((column) => row[column.name])),
   }));
-  return copy.run(tables, sql);
+  return copy.run(tables, sql, day);
 }

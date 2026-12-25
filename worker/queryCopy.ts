@@ -38,10 +38,8 @@ export const QUERY_EXCLUDED_TABLES: readonly string[] = ["_routine_secrets", "ap
 export const MAX_QUERIES_PER_DAY = 100;
 export const MAX_COPIED_ROWS_PER_DAY = 20_000; // the plan allows 100,000 rows written a day
 export const MAX_READ_ROWS_PER_DAY = 500_000; // and 5 million rows read
-/** Charged as rows read for a statement that does not compile, which reads none. */
+/** Charged as rows read for a statement that does not compile (its EXPLAIN fails), which reads none. */
 export const FAILED_QUERY_ROWS = 1_000;
-// SQLite's messages for a statement it could not compile. Anchored, so text inside a later error cannot match.
-const COMPILE_ERROR = /^(no such (column|table|function)|ambiguous column name|wrong number of arguments|near ".*?": syntax error|incomplete input)/;
 /** Limits per result. */
 export const MAX_RESULT_ROWS = 500;
 export const MAX_RESULT_BYTES = 256 * 1024;
@@ -114,40 +112,43 @@ export class QueryCopy<Env = unknown> extends DurableObject<Env> {
 
   /**
    * Counts a query before any of its rows are read, and stores the count so a query that is killed still counts.
-   * Returns how many rows the user can still copy today.
+   * Returns the day it was counted on and how many rows the user can still copy that day; run() takes the day back.
    */
-  reserve(): Promise<number> {
+  reserve(): Promise<{ day: string; allowance: number }> {
     return this.inTurn(async () => {
       const used = this.usage();
       if (used.queries >= MAX_QUERIES_PER_DAY) this.refuse(`${MAX_QUERIES_PER_DAY} queries`);
       if (used.read >= MAX_READ_ROWS_PER_DAY) this.refuse("too many rows read");
       this.spend({ queries: 1 });
       await this.store.sync();
-      return Math.max(0, MAX_COPIED_ROWS_PER_DAY - used.copied);
+      return { day: used.day, allowance: Math.max(0, MAX_COPIED_ROWS_PER_DAY - used.copied) };
     });
   }
 
   /** Builds the copy, runs one statement on it and throws the copy away. */
-  run(tables: CopyTable[], sql: string): Promise<QueryResult> {
-    return this.inTurn(() => this.runOnCopy(tables, sql));
+  run(tables: CopyTable[], sql: string, day: string): Promise<QueryResult> {
+    return this.inTurn(() => this.runOnCopy(tables, sql, day));
   }
 
-  private async runOnCopy(tables: CopyTable[], sql: string): Promise<QueryResult> {
+  private async runOnCopy(tables: CopyTable[], sql: string, day: string): Promise<QueryResult> {
     const count = tables.reduce((n, t) => n + t.rows.length, 0);
     const used = this.usage();
+    // The rows were read up to the reserved day's allowance, which a new day would not match.
+    if (used.day !== day) throw new Error("The day changed (00:00 UTC) while the query was being prepared: try again.");
     if (used.copied + count > MAX_COPIED_ROWS_PER_DAY) this.refuse("too many rows copied; a query naming fewer tables copies less");
     if (used.read >= MAX_READ_ROWS_PER_DAY) this.refuse("too many rows read");
     // The rest of the read budget is charged before the statement runs and settled after it, so one that fails or
     // is stopped by the runtime leaves it spent and cannot be repeated.
     const rest = MAX_READ_ROWS_PER_DAY - used.read;
-    this.spend({ copied: count, read: rest });
+    // Written as a whole record, so it stays with the day it was charged on even if 00:00 UTC passes meanwhile.
+    const charged: Usage = { ...used, copied: used.copied + count, read: used.read + rest };
+    this.store.kv.put("usage", charged);
     await this.store.sync();
 
     // Nothing below awaits, so the transaction cannot be interleaved.
     const { sql: db } = this.store;
     const result: QueryResult = { rows: [], truncated: false };
-    let started = false;
-    let read = 0; // what the statement is charged in the end
+    let read = 0; // what the statement is charged in the end: nothing while the copy is being built
     try {
       this.store.transactionSync(() => {
         for (const table of tables) {
@@ -161,7 +162,10 @@ export class QueryCopy<Env = unknown> extends DurableObject<Env> {
           const insert = `INSERT INTO ${quoted(table.name)} VALUES (${table.columns.map(() => "?").join(", ")})`;
           for (const row of table.rows) db.exec(insert, ...row);
         }
-        started = true;
+        // EXPLAIN compiles the statement without reading a row, so it tells a typo from a failure while running.
+        read = FAILED_QUERY_ROWS;
+        db.exec(`EXPLAIN ${sql}`);
+        read = rest; // and so it stays if the statement fails from here on
         const cursor = db.exec(sql);
         let size = 0;
         for (const values of cursor.raw()) {
@@ -177,12 +181,9 @@ export class QueryCopy<Env = unknown> extends DurableObject<Env> {
         throw ROLL_BACK;
       });
     } catch (e) {
-      if (e !== ROLL_BACK) {
-        if (started) read = COMPILE_ERROR.test((e as Error).message) ? FAILED_QUERY_ROWS : rest;
-        throw e;
-      }
+      if (e !== ROLL_BACK) throw e;
     } finally {
-      this.spend({ read: read - rest });
+      this.store.kv.put("usage", { ...charged, read: used.read + read });
     }
     if (result.truncated && !result.rows.length) throw new Error("The result is too large: select fewer or shorter columns.");
     return result;
