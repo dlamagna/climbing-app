@@ -54,7 +54,7 @@ beforeEach(() => {
 const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} } as unknown as ExecutionContext;
 const get = async (path: string, token: string | null = APP) =>
   app.fetch(new Request(ORIGIN + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} }), env as never, ctx);
-const status = async () => (await get("/api/coach/connector")).json() as Promise<{ enabled: boolean; used: boolean; automatic: boolean; triage: boolean }>;
+const status = async () => (await get("/api/coach/connector")).json() as Promise<{ enabled: boolean; used: boolean; automatic: boolean; triage: boolean; urlShown: boolean }>;
 
 async function rpc(method: string, params: unknown = {}) {
   const res = await app.fetch(
@@ -77,6 +77,12 @@ describe("#148 connector URL", () => {
     const res = await get("/api/coach/connector/url");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(await res.json()).toEqual({ url: `${ORIGIN}/mcp/${MCP}` });
+  });
+
+  it("#237 the app is told it can show the URL, on an added instance too", async () => {
+    expect((await status()).urlShown).toBe(true);
+    env.INSTANCE_ID = "u2";
+    expect((await status()).urlShown).toBe(true);
   });
 
   it("#148 is null while MCP_TOKEN is unset or the example placeholder", async () => {
@@ -111,7 +117,7 @@ describe("#148 connector URL", () => {
 
 describe("#148 connector used", () => {
   it("#148 is false on a new copy, also after the connector is only added and listed", async () => {
-    expect(await status()).toEqual({ enabled: true, used: false, automatic: false, triage: true });
+    expect(await status()).toEqual({ enabled: true, used: false, automatic: false, triage: true, urlShown: true });
     await rpc("initialize");
     await rpc("tools/list");
     await call("no_such_tool");

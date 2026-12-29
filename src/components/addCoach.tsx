@@ -1,5 +1,5 @@
-// Connecting a Claude account as coach (#148): the setup steps with an "Add a coach" button that opens
-// Claude's add-connector dialog filled in, and the prompt that runs a review from a chat. The connector URL
+// Connecting a Claude account as coach (#148): the setup steps, with an "Add a coach" button that opens
+// Claude's add-connector dialog filled in (the owner) or the steps to add it by hand (a member), and the prompt that runs a review from a chat. The connector URL
 // contains MCP_TOKEN, so it is fetched with sendNow, which keeps no offline copy.
 import { useEffect, useState } from "react";
 import { REVIEW_PROMPT_TEXT } from "../../worker/coachTopics";
@@ -68,6 +68,35 @@ function ConnectorButtons() {
   );
 }
 
+// The owner adds the connector with the button above the URL; the app fills the dialog in for them.
+function ButtonSteps() {
+  return (
+    <>
+      <li>
+        Tap <strong>Add a coach</strong>. Claude opens in your browser; sign in if it asks.
+      </li>
+      <li>
+        Check the name and URL, which are filled in for you, and tap <strong>Add</strong>. Leave any advanced settings empty.
+      </li>
+    </>
+  );
+}
+
+// A member has no button: the app only stores a hash of their token, so it can't show their URL (#237).
+function ByHandSteps() {
+  return (
+    <>
+      <li>
+        On claude.ai, go to Customize → Connectors and choose <strong>Add custom connector</strong>.
+      </li>
+      <li>
+        Enter the name "{CONNECTOR_NAME}", paste the connector URL the app's owner sent you with your setup link, and tap <strong>Add</strong>.
+        Leave any advanced settings empty.
+      </li>
+    </>
+  );
+}
+
 // Once a connector has been used (Settings; the Coach tab then shows the full tab), only the buttons stay.
 export function AddCoach() {
   const { data, error } = useApi<ConnectorStatus>("/coach/connector");
@@ -80,25 +109,28 @@ export function AddCoach() {
       </Card>
     );
   }
+  // Only an explicit false: without an answer, or one saved before it had this field, show the owner's steps.
+  const byHand = data?.urlShown === false;
   return (
     <>
       <Card title="Add a coach">
         <p className="small">Your coach is your own Claude account, free or paid. It reads your log and writes your plan and notes.</p>
         <ol className="steps">
-          <li>
-            Tap <strong>Add a coach</strong>. Claude opens in your browser; sign in if it asks.
-          </li>
-          <li>
-            Check the name and URL, which are filled in for you, and tap <strong>Add</strong>. Leave any advanced settings empty.
-          </li>
+          {byHand ? <ByHandSteps /> : <ButtonSteps />}
           <li>Start a new chat, check that {CONNECTOR_NAME} is switched on under connectors, and send the first review prompt below.</li>
           <li>Come back here. The Coach page fills in once Claude has used the connector.</li>
         </ol>
-        <ConnectorButtons />
-        <p className="small">
-          <strong>If the dialog doesn't open filled in:</strong> on claude.ai go to Customize → Connectors, choose Add custom connector, and
-          paste the name "{CONNECTOR_NAME}" and the copied URL.
-        </p>
+        {byHand ? (
+          <p className="muted small">The URL is a password to your training data. Only paste it into your own Claude account.</p>
+        ) : (
+          <>
+            <ConnectorButtons />
+            <p className="small">
+              <strong>If the dialog doesn't open filled in:</strong> on claude.ai go to Customize → Connectors, choose Add custom connector,
+              and paste the name "{CONNECTOR_NAME}" and the copied URL.
+            </p>
+          </>
+        )}
         <p className="small">
           <strong>Free account:</strong> one custom connector is allowed, so remove any other one first.
         </p>

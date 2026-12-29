@@ -15,6 +15,7 @@ export interface ConnectorStatus {
   used: boolean;
   automatic: boolean; // logging a session starts the review by itself
   triage: boolean; // feedback is triaged into GitHub issues (owner's deployment only)
+  urlShown: boolean; // the app has this user's connector URL (not a member's, who was sent it by the owner)
 }
 
 // The Coach tab is only the setup steps until a connector has been used. Without an answer (offline on first

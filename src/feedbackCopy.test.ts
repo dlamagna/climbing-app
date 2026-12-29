@@ -18,7 +18,7 @@ vi.mock("./api", () => ({
 }));
 
 const render = (page: () => unknown) => renderToStaticMarkup(createElement(page as () => null));
-const connected = (over: Partial<ConnectorStatus> = {}): ConnectorStatus => ({ enabled: true, used: true, automatic: false, triage: true, ...over });
+const connected = (over: Partial<ConnectorStatus> = {}): ConnectorStatus => ({ enabled: true, used: true, automatic: false, triage: true, urlShown: true, ...over });
 
 beforeEach(() => {
   status = connected();
@@ -73,5 +73,24 @@ describe("#148 the Add a coach card", () => {
     expect(card).toContain("Connected");
     expect(card).not.toContain("First review");
     expect(card).not.toContain("<ol");
+  });
+});
+
+describe("#237 setup steps match what the person has", () => {
+  it("#237 the owner is told to tap Add a coach", () => {
+    status = connected({ used: false });
+    const card = render(AddCoach);
+    expect(card).toContain("Tap <strong>Add a coach</strong>");
+    expect(card).toContain("filled in for you");
+  });
+
+  it("#237 a member is told to add the connector by hand, with the URL the owner sent", () => {
+    status = connected({ used: false, triage: false, urlShown: false });
+    const card = render(AddCoach);
+    expect(card).not.toMatch(/Tap <strong>Add a coach|filled in|Copy the connector URL/);
+    expect(card).toContain("Add custom connector");
+    expect(card).toContain("Climb Log");
+    expect(card).toContain("the connector URL the app&#x27;s owner sent you");
+    expect(card).toContain("First review");
   });
 });

@@ -2,10 +2,11 @@
 // Run by Playwright's webServer. Never touches Cloudflare: --local on every wrangler call, the Cloudflare
 // credentials are removed from the environment, and e2e/wrangler.jsonc has no remote bindings.
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { APP_TOKEN, MCP_TOKEN, PORT } from "./env.mjs";
+import { APP_TOKEN, MCP_TOKEN, MEMBER_APP_TOKEN, PORT } from "./env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const state = join(here, ".state"); // local D1 file; git-ignored, wiped on every start
@@ -28,6 +29,15 @@ const migrate = spawnSync(wrangler, ["d1", "migrations", "apply", "DB", "--local
   stdio: "inherit",
 });
 if (migrate.status !== 0) process.exit(migrate.status ?? 1);
+
+// The member, as scripts/users.mjs adds one: only the token's hash is stored.
+const hash = createHash("sha256").update(MEMBER_APP_TOKEN).digest("hex");
+const member = spawnSync(
+  wrangler,
+  ["d1", "execute", "DB", "--local", "--config", config, "--persist-to", state, "--command", `INSERT INTO users (id, token_hash) VALUES (2, '${hash}')`],
+  { env, cwd: here, stdio: "inherit" },
+);
+if (member.status !== 0) process.exit(member.status ?? 1);
 
 const dev = spawn(wrangler, ["dev", "--local", "--config", config, "--persist-to", state, "--ip", "127.0.0.1", "--port", String(PORT)], {
   env,
