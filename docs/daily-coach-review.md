@@ -29,7 +29,7 @@ prompt never needs to change.
   - **may leave a coach note** for tomorrow.
   - **may ask you a question** the data can't answer, such as your plans for the week or a trip. It asks at
     most a couple per run and keeps no more than 3 open. They show on the Coach tab as one-tap cards, and Today links there while any are waiting.
-  - **sorts app feedback** you sent under More → App feedback. Each item is marked as a duplicate of an
+  - **sorts app feedback** (the owner's review only) you sent under More → App feedback. Each item is marked as a duplicate of an
     existing issue, declined, or filed as a GitHub issue with a priority and milestone and added to the
     roadmap issue. Filing needs the [GitHub token](../README.md#optional-file-github-issues-from-claude).
     The priority is the one you picked in the form (see [Feedback priority](#feedback-priority)); the
@@ -44,7 +44,7 @@ prompt never needs to change.
 | Coach → *Coach asks* | Questions from the review. Tap an answer, type one, or skip | The next run uses the answer, then closes the question |
 | Weekly pop-up (Monday to Wednesday) | *Which days do you plan to climb this week?* | The week's climbing goes on those days |
 | Coach → *Plan my climbing days* | Pick days from today to 9 days ahead, with an optional note, any time | Same as the weekly question; the latest pick wins |
-| More → App feedback | Bugs and ideas about the app, with an optional priority | Sorted into GitHub issues with that priority |
+| More → App feedback | Bugs and ideas about the app, with an optional priority | Sorted into GitHub issues with that priority. A member's waits for the owner's approval first |
 | Coach → Weekly pop-up | Turns the weekly pop-up off. The question still shows as a card on the Coach tab | - |
 | Coach → *Send a note to the coach* | Free-text context, e.g. a busy week or a goal | Read in the next run |
 
@@ -67,15 +67,20 @@ Feedback sent before the picker existed has no priority, so the review picks one
 
 ## Set it up
 
+Each user sets up their own review, on their own Claude account: the owner, and any member of the deployment
+([instances.md](instances.md#what-the-new-person-does)). Members can't file issues, have no issue worker and save
+their trigger in the app (Coach → *Automatic reviews*); the steps on that screen are all they need.
+
 You need:
-- your own deployed copy of the app (see [Deploy](../README.md#deploy-your-own-copy))
+- an account in the app: your own deployed copy (see [Deploy](../README.md#deploy-your-own-copy)), or a user in
+  someone else's
 - **Claude coach** switched on in the app (More → Profile & settings). While it is off the review's tools are
   refused and nothing starts it
-- the climbing-app connector added in the Claude app (Settings → Connectors). The routine uses the same
-  connector.
+- the app's connector added in Claude (Customize → Connectors; the app names it *Climb Log*). The routine uses
+  the same connector.
 - a Claude plan that includes Claude Code routines. Each run uses some of your plan's usage, like any Claude
   Code session.
-- optionally, the GitHub token, for filing feedback as issues
+- owner only, optionally: the GitHub token, for filing feedback as issues
 
 ### With `/schedule` in Claude Code
 
@@ -87,14 +92,17 @@ Run `/schedule` in Claude Code, choose *Create a routine*, and give it:
 | Schedule | Either none, with an API trigger so it [starts when you log a session](../README.md#optional-run-the-review-after-each-session-or-from-the-app) (at most 5 times a day for each user), or daily after you usually train. A schedule is in **UTC**: for 22:30 at UTC+1, use `30 21 * * *`. Summer time shifts it by an hour, so pick the time for the part of the year you care about most |
 | Model | A Sonnet model is plenty. The run reads data and adjusts a plan |
 | Environment | Any cloud environment |
-| Repository | Your fork of this repo. Routines need a checkout, but the run doesn't change it |
-| Connector | Your climbing-app connector |
+| Repository | Your fork of this repo (a member without one can fork it or use any repository of theirs). Routines need a checkout, but the run doesn't change it |
+| Connector | Your *Climb Log* connector |
 | Prompt | Below |
 
 You can also create the routine from the web, at [claude.ai/code/routines](https://claude.ai/code/routines),
 with the same settings.
 
 ### The prompt
+
+This is the owner's prompt. Members copy the one on the Coach tab, which leaves out the parts about feedback and
+GitHub issues.
 
 ```text
 Run the daily coach review for the climbing app.
@@ -149,12 +157,15 @@ any Claude chat that has the connector.
 | Questions never show up | The run asked none (it only asks when the answer would change the plan), or they expired. They last 3 days by default |
 | The weekly pop-up doesn't appear | The pop-up is off on the Coach tab, it's Thursday or later, or this week's question was already answered or replaced by *Plan my climbing days* |
 | Feedback stays "waiting for review" | No GitHub token is set, so the run can't file issues |
+| A member's feedback stays "waiting for approval" | The owner hasn't approved it under More → App feedback |
 
 ## Privacy
 
-The review runs in your Claude account and talks only to your own deployed app. Your data stays in your D1
-database. The only thing that leaves it is GitHub issues filed from app feedback, and those go to a public
-repo. The instructions require them to be written in general terms, with nothing from your training data,
+The review runs in your Claude account and talks only to the app's deployment, where it can read only your own
+rows (the owner's review also reads member feedback they approved). Your data is stored in that deployment's D1
+database, which its administrator can read ([instances.md](instances.md#what-the-owner-can-and-cannot-see)). The
+app itself sends nothing from it anywhere else except GitHub issues filed from app feedback, and those go to a
+public repo. The instructions require them to be written in general terms, with nothing from your training data,
 health or life, and never quoting your feedback. Still, glance at what gets filed.
 
 ## How it fits together

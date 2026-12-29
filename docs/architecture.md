@@ -1,6 +1,6 @@
 # Architecture
 
-How Climb Log is put together, and where it is heading. For the file-by-file map see
+How Climb Log is put together. For the file-by-file map see
 [README → What's where](../README.md#whats-where); for contribution rules see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 The app is built to run on free tiers only: Cloudflare Workers and D1 for hosting, and a Claude
@@ -18,10 +18,11 @@ subscription (no API key) for the coach.
  |    /api/*  ->  REST routes        /mcp, /mcp/:token -> MCP   |
  |    everything else -> static files from dist/                |
  |  Shared modules: validation, writes, load, readiness, coach  |
- +------------------------------+-------------------------------+
-                                |
-                         Cloudflare D1 (SQLite)
-                         schema in migrations/
+ +-------------------+--------------------------+---------------+
+                     |                          |
+          Cloudflare D1 (SQLite)      Durable Object per user
+          all users, user_id          private copy for `query`
+          schema in migrations/
 ```
 
 - **Frontend** (`src/`): a React + Vite single-page app, installed to the home screen. Pages are in
@@ -32,7 +33,7 @@ subscription (no API key) for the coach.
 - **Worker** (`worker/`): one Worker serves the REST API for the app and the MCP server for Claude. Only
   `/api/*`, `/mcp*` and `/.well-known/*` reach the Worker; static files are served by the assets binding and
   don't count against the request allowance (`wrangler.jsonc`).
-- **Database**: one D1 database, bound as `DB`. Dates are local calendar dates (`YYYY-MM-DD`), timestamps are
+- **Database**: one D1 database for all users, bound as `DB`; every row has a `user_id`. Dates are local calendar dates (`YYYY-MM-DD`), timestamps are
   UTC ISO strings.
 - **Claude as the coach**: Claude reads and writes the same data through MCP. The MCP server is stateless
   (JSON responses only, no SDK) in `worker/mcp.ts`. Its tool descriptions and server instructions are part
@@ -66,11 +67,13 @@ then looks the hash up. A missing, unknown, deactivated (`users.active = 0`, use
 gets the same 401, and deactivation takes effect on the next request. An unset secret, or one still holding the
 `replace-me` placeholder from the example, matches nothing. There is no rate limit: tokens are long random values
 (at least 192 bits), too many to guess, and a free Worker has no shared counter to limit with. There is no login
-screen: the owner sends a private setup link, opening it stores the token on the device.
+screen: the owner sends a private setup link, opening it stores the token on the device. `scripts/users.mjs`
+creates and rotates members' tokens ([instances.md](instances.md#users-of-the-shared-database)). Sign-in stays
+invite links only: no password, email or self sign-up, and recovery means the owner sends a new link.
 
 **Roles.** `users.is_owner` marks the one owner (user 1); everyone else is a member (#210). Only the owner gets
 the issue tools, triage, feedback approval, the issue worker, the routine triggers set
-as Worker secrets and the connector URL in the app (it contains `MCP_TOKEN`). On an added instance
+as Worker secrets and the connector URL in the app (it contains `MCP_TOKEN`). On a legacy instance
 (`INSTANCE_ID`) its user 1 owns the data but has no issue tools, triage, approval or issue worker. A member's
 feedback is stored in the owner's rows as `waiting_approval`: they see, edit and delete only their own until it
 is approved, and the review never sees it before that. Each sender can have 10 items waiting. A member's export
@@ -84,8 +87,8 @@ sign in to the app and add the connector with the new tokens, then `wrangler sec
 
 ## The coach review loop
 
-Beyond answering questions in a conversation, a Claude Code *routine* (on the owner's own subscription)
-reviews the data after each session. The Worker only starts it; the review itself runs in Claude and writes
+Beyond answering questions in a conversation, a Claude Code *routine* (on each user's own subscription)
+reviews that user's data after each session. The Worker only starts it; the review itself runs in Claude and writes
 back through MCP.
 
 1. A write succeeds (from the app or MCP). `afterWrite` in `worker/index.ts` hands off to
@@ -106,67 +109,31 @@ deploy. Rules: add new files, never edit merged ones, prefer additive changes. D
 column documentation for Claude's `get_schema` lives in `worker/schema-docs.ts` (a test checks that every
 column has an entry).
 
-Tables fall into two groups, which matters for the multi-user change below:
+Tables have either surrogate keys (`id INTEGER PRIMARY KEY`) or natural ones (`checkins` by date, `profile` by
+key, `connector_use`, `_routine_secrets`, `gym_colors`, and the unique `client_id` and `topic` indexes). Natural
+keys start with `user_id` (#181), so two people can each have a check-in for the same date.
 
-- **Surrogate keys** (`id INTEGER PRIMARY KEY`): sessions, hang_logs, timer_presets, injuries,
-  injury_updates, plan, coach_notes, benchmarks, climber_notes, coach_runs, coach_questions, app_feedback,
-  routine_starts.
-- **Natural keys**: `checkins` (the date), `profile` (the key), `connector_use` (`id`, always 1) and
-  `_routine_secrets` (the routine), now keyed `(user_id, <old key>)` (#181); and the unique `client_id` and
-  `topic` indexes, now per user. Two users would otherwise collide on these. `gym_colors` (#157), added later,
-  is keyed `(user_id, outdoor, gym_key)`.
+## Several users, one database
 
-## Several people today: one Worker and one database each
+One deployment serves every user; the runbook is [instances.md](instances.md). A self-hosted copy used by one
+person is the same thing with only user 1, and needs no setup.
 
-Today another person gets their own copy: a separate Worker (`climbing-app-u2`), a separate D1 database
-(`climbing-u2`) and separate tokens, created and deployed by `scripts/instances.mjs`. Data can't be mixed
-because it is physically apart. The runbook is [instances.md](instances.md).
-
-CI migrates and deploys the owner's Worker, then every database in the account named `climbing-u<number>`. An
-instance reaches the owner's database for one thing only, shared app feedback, through a service binding
-that exposes four operations (`worker/feedbackBridge.ts`, `sharedFeedback.ts`).
-
-**The limit this runs into.** Free-plan D1 allows about 10 databases per account, so this approach stops at
-roughly 9 extra people (fewer if other projects use D1). Worker count (100) and the daily request and row
-allowances are shared across the account either way.
-
-## Planned: one shared database, with a `user_id` on every row
-
-This is being built in steps: the database, the scoped handle, per-user tokens and the commands to manage users
-are in place; the import of instance databases is not. It is tracked in the epic [#191](https://github.com/dlamagna/climbing-app/issues/191)
-and its parts. The goal is to remove the database cap: adding a person should cost no database allowance.
-
-**Design**
-
-- A `users` table holds each user's id, an active flag and hashed app and connector tokens. The owner is user
-  1; every existing row becomes theirs through `user_id INTEGER NOT NULL DEFAULT 1`.
-- Tables with surrogate keys get a `user_id` column (#180). Tables with natural keys are rebuilt so the key
-  becomes `(user_id, <old key>)` (#181), so two people can each have a check-in for the same date.
-- A **scoped database handle** wraps `D1Database` and adds the user filter to every query, so the code can't
-  forget it (#182). The REST API and the MCP tools are on it and no longer use the raw database (#183, #184), and
-  `query` reads through it too. The handle is `worker/scoped.ts`: `scoped(env.DB, userId)` once per
-  request; it rewrites every statement (reads see only the user's rows, writes touch only them, inserts carry
-  the user's id, so `DEFAULT 1` is never relied on, #208) and refuses, when preparing, anything it cannot prove scoped (comments, comma joins, tables without `user_id`, REPLACE, ...); a differential test runs every statement the worker prepares against two users. `ScopedDb` has
-  a private field, so passing a raw `D1Database` is a compile error (`worker/scoped.typecheck.ts` proves it).
-  `worker/scopedGuard.test.ts` fails when a file outside the bootstrap touches `D1Database` or `env.DB`. Tests use `twoUsers()` from `worker/testkit.ts`. The REST API and the shared
-  modules take the handle (#183): `worker/requestDb.ts` makes it once per request, for the token's user, and `env.db`
-  carries it.
-- **Free-form SQL runs on a private copy** (#229, [query.md](query.md)). Per-request scoped views do not isolate
-  it (spike #213), so `query` runs in a per-user Durable Object holding only that user's rows, and every user has it
-  and `get_schema`. Everyone also has `get_report` (`worker/reports.ts`): fixed, parameterised reports run through
-  the scoped handle. The issue tools, `resolve_feedback` and feedback triage in the daily review are hidden from
-  members. The REST API decides owner-only features by the same role (`isAppOwner`).
-  `worker/mcpTwoUsers.test.ts` tries every MCP tool as a second user.
-- A token identifies a user (#185, see [Auth](#auth)).
-- Coach switch, routines, connector tracking and feedback are per user (#186, see
-  [Per-user features](#per-user-features-186)).
-- `scripts/users.mjs` adds, deactivates, rotates, exports and deletes users (#187, runbook in
-  [instances.md](instances.md#users-of-the-shared-database)); a new user gets the presets in
-  `scripts/default-presets.json` (#212). An import of the existing instance databases as users is still to
-  come (#188). Per-instance deploys are then retired, leaving one Worker and one migration run
-  per merge (#189).
-- Sign-in stays invite links only, permanently: no password, email or self sign-up. Recovery means the owner
-  sends a new link, so rotating a user's tokens has to be quick.
+- A `users` table holds each user's id, owner and active flags and hashed app and connector tokens. The owner is
+  user 1; rows that existed before the table became theirs through `user_id INTEGER NOT NULL DEFAULT 1` (#180).
+- A **scoped database handle** (`worker/scoped.ts`) wraps `D1Database` and adds the user filter to every query, so
+  the code can't forget it (#182-#184): `scoped(env.DB, userId)` once per request (`worker/requestDb.ts`). Reads
+  see only the user's rows, writes touch only them, inserts carry the user's id (#208), and a statement it cannot
+  prove scoped (comments, comma joins, tables without `user_id`, `REPLACE`, ...) is refused when prepared.
+  `ScopedDb` has a private field, so passing a raw `D1Database` is a compile error
+  (`worker/scoped.typecheck.ts`), `worker/scopedGuard.test.ts` fails when a file outside the bootstrap touches
+  `D1Database` or `env.DB`, and a differential test runs every statement the Worker prepares against two users.
+- **Free-form SQL runs on a private copy** (#229, [query.md](query.md)). Filtering the shared database does not
+  isolate it (spike #213), so `query` runs in a per-user Durable Object holding only that user's rows.
+  `get_report` (`worker/reports.ts`) offers fixed reports through the scoped handle. `worker/mcpTwoUsers.test.ts`
+  tries every MCP tool as a second user.
+- `scripts/users.mjs` adds, deactivates, rotates, exports and deletes users (#187); a new user gets the presets in
+  `scripts/default-presets.json` (#212). `scripts/import-instance.mjs` moves a legacy instance in as a user (#188,
+  [shared-database-cutover.md](shared-database-cutover.md)).
 
 ### Per-user features (#186)
 
@@ -187,25 +154,28 @@ What was decided for each feature that used to assume one person per deployment.
 The daily limit counts per user, so one person's use never takes another's. Each user's routine runs on their own
 Claude account; the Worker and D1 allowances are shared.
 
-**Trade-offs to know about**
+### Trade-offs to know about
 
-- *Isolation moves from physical to logical.* Today a bug can't leak between people because their data lives
-  in different databases. In a shared database it can, so isolation rests on the scoped handle plus two-user
-  tests that try to read, change and delete another user's rows, including by guessing ids or `client_id`s
-  (#192).
-- *The daily allowances are shared by everyone.* On the free plan the account has 100,000 Worker requests,
-  5 million D1 rows read and 100,000 rows written a day, plus 500 MB per database. This is already true across
-  instances today; what changes is that the 500 MB cap now applies to all users together, and the per-user
-  database count is no longer the limit. Things that run per user (auto start, weekly questions) must stay
-  bounded as the user count grows.
-- *Time Travel restores everyone.* D1 point-in-time restore is per database, so a restore rolls back every
-  user at once.
-- *Migrations touch real data.* The `user_id` and table-rebuild migrations (parts 1 and 2) are the risky
-  steps: take an export or Time Travel bookmark first, and run the migration safety tests (#192).
+- *Isolation is logical, not physical.* It rests on the scoped handle, the private query copy and two-user tests
+  that try to read, change and delete another user's rows, including by guessing ids or `client_id`s (#192).
+- *The administrator can read everything.* The protections are between users, not against whoever controls the
+  account and code ([instances.md](instances.md#what-the-owner-can-and-cannot-see)).
+- *Free-plan allowances are shared by everyone*, including the 500 MB per database
+  ([instances.md](instances.md#limits-everyone-shares)). Things that run per user (auto start, weekly questions)
+  must stay bounded as the user count grows.
+- *Time Travel restores everyone.* D1 point-in-time restore is per database, so a restore rolls back every user,
+  tokens included.
+- *Migrations touch everyone's real data.* Take an export or Time Travel bookmark before a risky one, and run the
+  migration safety tests (#192).
 
-Until those parts land, everything above this section describes what runs. When the last part (#189) merges,
-the "Several people today" section here and [instances.md](instances.md) are rewritten around the shared
-database; a self-hosted copy then becomes a deployment with one user.
+## Legacy: one deployment per person
+
+Before per-user accounts, another person got their own Worker (`climbing-app-u2`), D1 database (`climbing-u2`)
+and tokens, created by `scripts/instances.mjs`. The code is still there until #189 removes it: CI still migrates
+and deploys every database in the account named `climbing-u<number>` after the owner's, and an instance reaches
+the owner's database for one thing only, shared app feedback, through a service binding
+(`worker/feedbackBridge.ts`, `sharedFeedback.ts`). See
+[instances.md](instances.md#legacy-one-deployment-per-person-instances).
 
 ## Tests and CI
 
@@ -216,7 +186,7 @@ database; a self-hosted copy then becomes a deployment with one user.
   throwaway local database, so they never touch real data or secrets.
 - **CI** (`.github/workflows/ci.yml`): `build` (tests with per-file coverage, typecheck, app and demo
   build), `e2e`, and `scan` (gitleaks plus a personal-data check). On `main`, once those pass, `deploy`
-  migrates D1 and deploys the Worker, then the instances. Merging to `main` is deploying.
+  migrates D1 and deploys the Worker, then any legacy instances. Merging to `main` is deploying.
 - **The public demo** (`demo/`) runs the same Worker code in the browser on sql.js (SQLite in WebAssembly),
   behind a D1 look-alike (`demo/d1.ts`), with invented sample data. It is deployed to GitHub Pages by its own
   CI job. A new table, route or MCP tool needs a check that it still works (`npm run demo`).
