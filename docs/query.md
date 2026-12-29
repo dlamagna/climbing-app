@@ -1,7 +1,8 @@
 # The `query` tool
 
 Every user, owner and members alike, can ask their own Claude free-form questions about their data: the MCP
-tools `query` (read-only SQL) and `get_schema`. `get_report` offers fixed reports for the common ones.
+tools `query` (read-only SQL) and `get_schema`. `get_report` offers fixed reports for the common ones. Like every
+tool, they are refused while that user's Claude coach switch is off.
 
 ## Why it runs on a copy
 
@@ -62,10 +63,10 @@ began.
 
 It keeps one user's rows out of another user's Claude, through the connector tools. It does **not** protect against
 whoever administers the server and database, who can still read everything deliberately. Tell people that before
-they join.
+they join ([instances.md](instances.md#what-the-owner-can-and-cannot-see)).
 
 ## Deploying
 
 The Worker config holds the Durable Object binding and its class migration (`wrangler.jsonc`, and the generated
-instance configs). The first deploy creates the class. Cloudflare does not allow rolling back to a version from
+configs of legacy instances). The first deploy creates the class. Cloudflare does not allow rolling back to a version from
 before a Durable Object class change, so fix forward after that deploy.

@@ -1,8 +1,10 @@
 # Moving a person from their instance into the shared database
 
-For someone who has their own [instance](instances.md). `scripts/import-instance.mjs` turns an export of that
-instance into one SQL file that adds them to the shared database as a new user. The script only reads and writes
-files on your machine; every `wrangler` command below is yours to run.
+Only for a deployment that still has [legacy instances](instances.md#legacy-one-deployment-per-person-instances);
+someone new is just [added as a user](instances.md#users-of-the-shared-database). For someone who has their own
+instance, `scripts/import-instance.mjs` turns an export of it into one SQL file that adds them to the shared
+database as a new user. The script only reads and writes files on your machine; every `wrangler` command below is
+yours to run.
 
 The exports, the import file and the printed counts are **their training data**. Keep them in `.instances/`
 (git ignores it) and never paste any of them into an issue, pull request or chat.
@@ -196,7 +198,9 @@ Give that user id (printed by `verify`) its tokens:
 node scripts/users.mjs rotate <user id> --url <shared app address>
 ```
 
-It prints the setup link and connector URL once; send them privately. The shared app is at a different address,
+It prints the setup link and connector URL once; send them privately, and tell them that you, as administrator,
+can read everything they log ([instances.md](instances.md#what-the-owner-can-and-cannot-see)). Their app can't
+show the connector URL, so they add it by hand in Claude. The shared app is at a different address,
 so it is a fresh install: they open the link, add it to the home screen, add the new Claude connector (and remove
 the old one), and enter their routine trigger again if they use automatic reviews.
 

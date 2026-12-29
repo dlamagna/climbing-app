@@ -64,8 +64,11 @@ deployed database.
 
 ## How the code is organised
 
-- **One Worker, three front doors.** `worker/index.ts` serves the phone app's REST API (`APP_TOKEN`) and
-  routes `/mcp` to the MCP server (`MCP_TOKEN`). Validation and writes shared by both live in their own
+- **One Worker, many users.** `worker/index.ts` serves the phone app's REST API and routes `/mcp` to the MCP
+  server, plus the static app. Each request acts for the user its token belongs to and reads and writes only
+  through that user's scoped handle (`env.db`, `worker/scoped.ts`), never `env.DB`; a new feature needs to be
+  right for a second user too (`twoUsers()` in `worker/testkit.ts`,
+  [architecture.md](docs/architecture.md#several-users-one-database)). Validation and writes shared by both live in their own
   modules (`worker/sessions.ts`, `injuries.ts`, `checkins.ts`, ...). Put new logic there, not in a route
   handler, so the app and Claude behave the same.
 - **MCP tool descriptions and server instructions are product.** They are what Claude reads to decide how to
@@ -94,8 +97,8 @@ deployed database.
 
 ## Database migrations
 
-Every deployed copy applies new migrations automatically on its next deploy, against data you can't see.
-So:
+Every deployed copy applies new migrations automatically on its next deploy, against data you can't see, which
+may belong to several users. So:
 
 - Add a new file, `migrations/00NN_short_name.sql`, numbered after the last one. **Never edit a migration
   that has been merged**; deployed databases have already applied it.
@@ -134,7 +137,7 @@ or deployment URLs, not even lightly edited.
 4. Fill in the PR template: what changes, why, and how you tested it (the test you added, or why there isn't one). Add a screenshot for UI changes.
 5. CI (`build` and `scan`) must pass. The maintainer reviews, then squash-merges.
 
-Merging to `main` deploys the upstream maintainer's own copy, so the bar for `main` is "safe to run in
+Merging to `main` deploys the upstream maintainer's own copy, used by everyone they have added, so the bar for `main` is "safe to run in
 production for real users". Self-hosters pick up changes by syncing their fork.
 
 ### AI-assisted contributions

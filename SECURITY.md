@@ -1,7 +1,8 @@
 # Security policy
 
 Climb Log is self-hosted: everyone who deploys it runs their own Worker and their own D1 database in their
-own Cloudflare account. A vulnerability in the code can therefore affect every copy, and a fix only reaches a
+own Cloudflare account, and can add other users to it ([docs/instances.md](docs/instances.md)). Users are
+isolated from each other, not from whoever administers the deployment. A vulnerability in the code can therefore affect every copy, and a fix only reaches a
 copy when its owner syncs their fork and redeploys.
 
 ## Supported versions
@@ -19,7 +20,8 @@ self-hosters know to update. Credit is given unless you'd rather not be named.
 
 ### In scope
 
-- Getting past the `APP_TOKEN` / `MCP_TOKEN` checks, or reading or writing data without a valid token
+- Getting past the app or connector token checks, or reading or writing data without a valid token
+- One user reading, changing or deleting another user's data, other than the documented feedback approval
 - Anything that lets content stored in the database (session notes, feedback, plan text) make Claude take
   actions the owner didn't ask for, beyond what the tools are documented to do
 - Personal data leaving the owner's database unintentionally, for example through issues filed by
@@ -37,7 +39,8 @@ self-hosters know to update. Credit is given unless you'd rather not be named.
 - Generate both tokens with `openssl rand -hex 24`, keep them in a password manager, and rotate one with
   `npx wrangler secret put <NAME>` if it might have leaked. The worker rejects all requests while a token
   still holds the `replace-me` placeholder from `.dev.vars.example`.
-- The Claude connector URL contains `MCP_TOKEN`: treat the whole URL as a secret.
+- The Claude connector URL contains a connector token: treat the whole URL as a secret.
+- If another user's link or phone is lost, replace their tokens: `node scripts/users.mjs rotate <id>`.
 - Give the optional `GITHUB_TOKEN` access to your own fork only, with **Issues: Read and write** and nothing
   else, and set `GITHUB_REPO` in `wrangler.jsonc` to that fork.
 - The Cloudflare API token used by CI needs only *Workers Scripts: Edit* and *D1: Edit*.

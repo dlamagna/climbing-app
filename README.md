@@ -12,7 +12,8 @@ appears when you're injured, and, if you switch it on, a plan + coach notes that
 made-up climber's sample data, running entirely in your browser (see [Public demo](#public-demo)).
 
 Everything runs on Cloudflare's free tier: one Worker serves the app, its API and the MCP server,
-with a D1 (SQLite) database. There are no Claude API costs; Claude reads and writes the data through a
+with a D1 (SQLite) database. One deployment can serve several people, each seeing only their own data
+([docs/instances.md](docs/instances.md)). There are no Claude API costs; Claude reads and writes the data through a
 custom connector on your normal Claude plan.
 
 ```
@@ -24,7 +25,8 @@ Claude app / Claude Code ─────/mcp──▶        ″
 
 You need a free [Cloudflare](https://dash.cloudflare.com/sign-up) account and a [GitHub](https://github.com)
 account. The Claude coach is optional and needs a Claude plan that supports custom connectors. Each copy has
-its own database: nobody else, including the maintainer, can see your data.
+its own database: nobody else, including the maintainer, can see your data. A copy used only by you is a
+deployment with one user (user 1, the owner) and needs no user setup.
 
 First generate two random tokens and keep them in a password manager. You can't read them back from
 Cloudflare later.
@@ -95,7 +97,8 @@ setup link or the APP_TOKEN.
 **On Android:** open the URL in Chrome → browser menu → *Add to Home screen* or *Install app*. The installed app
 usually stays signed in; if it asks, paste the same code, link or token.
 
-**Hosting for someone else.** Whoever hosts a copy can read everything stored in it, and the app says so.
+**Hosting for someone else.** Whoever hosts a copy can read everything stored in it, and the app says so. See
+[Adding another person](#adding-another-person).
 
 **Claude coach: off until you switch it on.** A new copy has no Claude features. With it on, you can use Claude to:
 
@@ -109,12 +112,13 @@ already held data when the switch was added stays on. While it is off the app sh
 refuses every tool and prompt, and nothing starts a routine or creates coach questions. The connector can't
 change the switch. Logging and a plan you add by hand work either way.
 
-**Claude app (phone + web):** with the switch on, open More → Coach in the app and tap *Add a coach*: it opens
+**Claude app (phone + web):** with the switch on, open More → Coach in the app and tap *Add a coach* (owner
+only; members add the connector by hand with the URL they were sent): it opens
 Claude's add-connector dialog with the name and URL filled in (free and paid accounts; a free account allows
 one custom connector). Or by hand: on claude.ai, Customize → Connectors → *Add custom connector*, URL
 `https://climbing-app.<you>.workers.dev/mcp/<MCP_TOKEN>`. It then shows up in the iPhone app too. The Coach
-tab shows only these steps until Claude has used the connector once. Instances with `INSTANCE_ID` set offer no
-issue or feedback triage tools.
+tab shows only these steps until Claude has used the connector once. Members and legacy instances get no issue
+or feedback triage tools.
 
 **Claude Code** (switch Claude coach on first):
 
@@ -131,7 +135,7 @@ Then ask, for example:
 
 ### Optional: file GitHub issues from Claude
 
-Adds `report_issue` and `list_issues` to the connector, so you can say *"log an idea: …"* from the Claude
+Adds `report_issue` and `list_issues` to the owner's connector (never a member's), so you can say *"log an idea: …"* from the Claude
 app. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to
 your repo with **Issues: Read and write** (nothing else), set `GITHUB_REPO` in `wrangler.jsonc` to **your own
 fork** (it points at this repo by default), then:
@@ -174,8 +178,9 @@ start by themselves. Coach → Coach activity shows the last automatic start and
 
 **From the app (the coach review only):** on the Coach tab, *Automatic reviews* has the steps, the routine prompt
 to copy, and a form for the routine's API trigger URL and token, with a test button and a way to remove it. They
-are saved in your copy's database, left out of the app's data export and not readable through the connector, and only Anthropic routine
-URLs are accepted. Worker secrets, below, take priority when both are set.
+are saved per user in the database, left out of the app's data export and not readable through the connector (whoever
+administers the database can read them), and only Anthropic routine URLs are accepted. For the owner, the Worker
+secrets below take priority when both are set; members only have the form.
 
 For each routine, open it at [claude.ai/code/routines](https://claude.ai/code/routines), add an
 **API** trigger and generate a token. The token is shown once, next to the trigger's URL. Store both as
@@ -196,27 +201,33 @@ scheduled ones, and each routine can be started up to 30 times an hour.
 
 ## Adding another person
 
-To give someone else their own copy in your Cloudflare account, with a separate Worker, database and tokens:
+Add them as a user of your own deployment: no new Worker, database or secret.
 
 ```sh
-npm run instance:new -- u2
+node scripts/users.mjs add --url https://<your-app-address>
 ```
 
-CI then updates it on every merge, along with your own. Follow the runbook, which starts with keeping their
-details out of this public repo, and covers export, removal and the free-tier limits that all copies share:
-**[docs/instances.md](docs/instances.md)**.
+It prints their setup link and Claude connector URL once. Tell them first that you, as administrator, can read
+everything they log. The runbook covers what they do with the links, lost phones, export and deletion, what
+members can do, and the free-plan limits everyone shares: **[docs/instances.md](docs/instances.md)**.
+
+The older way, a separate deployment per person (`npm run instance:new`), is
+[legacy](docs/instances.md#legacy-one-deployment-per-person-instances).
 
 ## Your data stays private
 
-The code is public; the data isn't. Everything you log lives in your own D1 database in your own
-Cloudflare account, and every API and MCP request needs one of the two tokens. Those tokens exist only as
-Cloudflare secrets and in your git-ignored `.tokens` file. Anyone can deploy their own copy with their
-own database, but they can't read yours. The `database_id` in `wrangler.jsonc` is fine to publish: it's
-useless without access to the Cloudflare account it belongs to.
+The code is public; the data isn't. Everything is in the D1 database of the deployment you use, in its owner's
+Cloudflare account, and every API and MCP request needs a user's token. A token only reaches that user's rows:
+the app, the connector and `query` never show another user's data, except app feedback a member sends to the
+owner. **The administrator of a deployment can still read the whole database**, so tell anyone you add, and only
+use someone else's deployment if you are happy for them to read what you log. Your own tokens exist only as
+Cloudflare secrets and in your git-ignored `.tokens` file; other users' are stored only as hashes. Anyone can
+deploy their own copy with their own database, but they can't read yours. The `database_id` in `wrangler.jsonc`
+is fine to publish: it's useless without access to the Cloudflare account it belongs to.
 
 ## Export and backup
 
-**Export.** More → Profile & settings → *Export my data* downloads one JSON file with every table
+**Export.** More → Profile & settings → *Export my data* downloads one JSON file with all your rows from every table
 (`climbing-export-YYYY-MM-DD.json`). On an iPhone home-screen app it opens the share sheet instead:
 pick *Save to Files*. The same file comes from the API:
 
@@ -241,6 +252,9 @@ npx wrangler d1 time-travel restore climbing --timestamp=2026-10-01T08:00:00Z # 
 
 A restore **overwrites the whole database** with its state at that moment: everything logged since is
 lost (export first if you want to keep it). The restore prints a bookmark you can restore to undo it.
+
+With several users, **a restore rolls back every one of them**, accounts and tokens included: see
+[Restoring the database](docs/instances.md#restoring-the-database).
 
 ## Develop
 
@@ -281,11 +295,13 @@ CI builds it on every push and deploys it to GitHub Pages from `main` (the `demo
 
 ## What's where
 
-For how the pieces fit together, and the planned move to one shared database, see [docs/architecture.md](docs/architecture.md).
+For how the pieces fit together, including several users in one database, see [docs/architecture.md](docs/architecture.md).
 
 | | |
 |---|---|
-| `worker/index.ts` | REST API for the app (bearer `APP_TOKEN`) and MCP routing (`MCP_TOKEN`) |
+| `worker/index.ts` | REST API for the app and MCP routing, each request acting for its token's user |
+| `worker/scoped.ts`, `requestDb.ts` | The per-user database handle, and the token's user ([docs](docs/architecture.md#auth)) |
+| `scripts/users.mjs` | Add, list, deactivate, rotate, export and delete users ([docs](docs/instances.md)) |
 | `worker/mcp.ts` | MCP server: tools, plus instructions telling Claude how to coach from the data |
 | `worker/mcp-writes.ts` | MCP tools that report/update/resolve injuries and edit/delete sessions |
 | `worker/coach.ts`, `mcp-coach.ts` | Daily coach review: what changed since the last run, questions, climbing days, run log, app feedback ([docs](docs/daily-coach-review.md)) |
