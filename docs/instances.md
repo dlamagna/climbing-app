@@ -91,8 +91,8 @@ That is all that logging needs. The coach is optional, off for a new user, and r
    refuses every tool and prompt.
 4. **Add the Claude connector** by hand: on claude.ai, Customize → Connectors → *Add custom connector*, name
    *Climb Log*, and the connector URL you sent. The app can't show a member their URL (only its hash is stored),
-   so there is no *Add a coach* button for them, although the steps on screen mention one. A free Claude account
-   allows one custom connector.
+   so there is no *Add a coach* button for them, and the steps on the Coach tab say to add it by hand. A free
+   Claude account allows one custom connector.
 5. **Run a first review:** copy the prompt from the Coach tab into a new Claude chat with the connector switched
    on. The full Coach tab appears once Claude has used the connector.
 6. **Optional, automatic reviews** (needs a Claude plan with Claude Code routines): Coach → *Automatic reviews*.

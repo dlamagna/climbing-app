@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ROUTINE_PROMPT_TEXT } from "../../worker/coachTopics";
 import { sendNow, toast, useApi } from "../api";
 import { FIRE_URL } from "../../worker/fireUrl";
+import { CONNECTOR_NAME } from "../connector";
 import { copy } from "./addCoach";
 import { Card } from "./ui";
 
@@ -88,7 +89,7 @@ export function RoutineSetup() {
           <summary className="small">{data.source ? "Replace the trigger" : "Set up automatic reviews"}</summary>
           <ol className="steps small">
             <li>
-              Open <a href={ROUTINES_URL} target="_blank" rel="noreferrer">claude.ai/code/routines</a> and create a routine. Add the Climb Log
+              Open <a href={ROUTINES_URL} target="_blank" rel="noreferrer">claude.ai/code/routines</a> and create a routine. Add the {CONNECTOR_NAME}
               connector and paste the prompt below. Leave the schedule empty.
             </li>
             <li>Add an API trigger to the routine and generate its token. It is shown once.</li>

@@ -73,9 +73,9 @@ describe("#186 the coach switch is per user", () => {
     await switchOn(a);
     await switchOn(b);
     await tool(a, "get_overview");
-    expect((await rest(a, "GET", "/coach/connector")).body).toMatchObject({ used: true, triage: false });
+    expect((await rest(a, "GET", "/coach/connector")).body).toMatchObject({ used: true, triage: false, urlShown: false });
     expect((await rest(b, "GET", "/coach/connector")).body).toMatchObject({ used: false, triage: false });
-    expect((await rest(null, "GET", "/coach/connector")).body).toMatchObject({ used: false, triage: true });
+    expect((await rest(null, "GET", "/coach/connector")).body).toMatchObject({ used: false, triage: true, urlShown: true });
     expect((await rest(b, "GET", "/coach/connector/url")).body.url).toBeNull();
   });
 });

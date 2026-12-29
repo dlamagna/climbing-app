@@ -76,8 +76,8 @@ You need:
   someone else's
 - **Claude coach** switched on in the app (More → Profile & settings). While it is off the review's tools are
   refused and nothing starts it
-- the app's connector added in Claude (Customize → Connectors; the app names it *Climb Log*). The routine uses
-  the same connector.
+- the app's connector added in Claude (Customize → Connectors). The app names it *Climb Log*; use that name if
+  you add it by hand. The routine uses the same connector.
 - a Claude plan that includes Claude Code routines. Each run uses some of your plan's usage, like any Claude
   Code session.
 - owner only, optionally: the GitHub token, for filing feedback as issues
@@ -107,20 +107,20 @@ GitHub issues.
 ```text
 Run the daily coach review for the climbing app.
 
-Use the climbing-app MCP connector: call its start_daily_review tool and follow the instructions it
+Use the Climb Log connector: call its start_daily_review tool and follow the instructions it
 returns exactly. Those instructions say when to stop early (nothing new since the last run), how to
 adjust the plan, leave a coach note, ask the climber questions, triage app feedback into GitHub issues,
 and that every run must end with record_coach_run.
 
 Rules:
-- Work only through the climbing-app tools. Nobody is watching this session, so don't wait for replies;
+- Work only through the Climb Log tools. Nobody is watching this session, so don't wait for replies;
   questions for the climber go through ask_question.
 - Don't change the git repository: no edits, commits, branches or pull requests. The checkout is only
   there because routines need one.
 - The GitHub repo is public. Any issue you file with report_issue must be written in general terms with
   nothing personal (no training data, health details, places, dates, trips, names or devices), and must
   never quote the feedback text.
-- If a climbing-app tool fails, retry once. If it still fails, stop, and if record_coach_run works,
+- If a Climb Log tool fails, retry once. If it still fails, stop, and if record_coach_run works,
   record a no_change run whose summary says which tool failed.
 - At the end, reply with a 2-3 line summary of what the run did.
 ```

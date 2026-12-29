@@ -115,7 +115,7 @@ change the switch. Logging and a plan you add by hand work either way.
 **Claude app (phone + web):** with the switch on, open More → Coach in the app and tap *Add a coach* (owner
 only; members add the connector by hand with the URL they were sent): it opens
 Claude's add-connector dialog with the name and URL filled in (free and paid accounts; a free account allows
-one custom connector). Or by hand: on claude.ai, Customize → Connectors → *Add custom connector*, URL
+one custom connector). Or by hand: on claude.ai, Customize → Connectors → *Add custom connector*, name *Climb Log*, URL
 `https://climbing-app.<you>.workers.dev/mcp/<MCP_TOKEN>`. It then shows up in the iPhone app too. The Coach
 tab shows only these steps until Claude has used the connector once. Members and legacy instances get no issue
 or feedback triage tools.

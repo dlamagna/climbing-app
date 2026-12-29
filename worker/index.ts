@@ -482,6 +482,7 @@ const connectorStatus = async (env: UserEnv) => ({
   used: await connectorUsed(env.db),
   automatic: (await routinesAvailable(env)).review,
   triage: isAppOwner(env),
+  urlShown: canShowConnectorUrl(env),
 });
 api.get("/coach/connector", async (c) => c.json(await connectorStatus(c.var.env)));
 // The "Claude coach" switch in Profile & settings (worker/coachSwitch.ts). App token only: MCP can't change it.
@@ -492,11 +493,12 @@ api.put("/coach/enabled", async (c) => {
   return c.json(await connectorStatus(c.var.env));
 });
 // MCP_TOKEN is user 1's. Anyone else's connector token is only stored as a hash, so their URL can't be shown.
+const canShowConnectorUrl = (env: UserEnv) => env.db.userId === OWNER_ID;
 const NO_MEMBER_URL =
   "Your connector URL comes from the app's owner, with your setup link. In Claude, add it under Customize → Connectors → Add custom connector.";
 api.get("/coach/connector/url", (c) => {
   c.header("Cache-Control", "no-store");
-  if (c.var.env.db.userId !== OWNER_ID) return c.json({ url: null, problem: NO_MEMBER_URL });
+  if (!canShowConnectorUrl(c.var.env)) return c.json({ url: null, problem: NO_MEMBER_URL });
   return c.json({ url: connectorUrl(new URL(c.req.url).origin, c.env.MCP_TOKEN) });
 });
 
