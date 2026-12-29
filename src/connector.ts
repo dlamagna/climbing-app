@@ -1,6 +1,8 @@
 // Adding the Claude connector from the app (#148). Pure, so it can be tested without a browser.
 
-export const CONNECTOR_NAME = "Climb Log";
+import { CONNECTOR_NAME } from "../worker/coachTopics";
+
+export { CONNECTOR_NAME };
 
 // Opens claude.ai's "add custom connector" dialog with both fields filled in; the user still confirms.
 export function claudeConnectorLink(url: string, name = CONNECTOR_NAME): string {
