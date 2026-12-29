@@ -18,7 +18,7 @@ export interface Tool {
   run: (args: any, env: McpEnv) => Promise<unknown>;
 }
 
-export const dateSchema = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "YYYY-MM-DD" };
+export const dateSchema = { type: "string", format: "date", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "YYYY-MM-DD" };
 
 // Today in the climber's timezone (profile.timezone, set by the app).
 export async function todayFor(env: UserEnv): Promise<string> {

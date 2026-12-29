@@ -416,11 +416,12 @@ describe("read tools change nothing", () => {
   });
 
   it("convert_grade: text that is not a grade is explained in plain text, not an error", async () => {
-    for (const args of [{ grade: "project" }, {}, { grade: "5+" }]) {
+    for (const args of [{ grade: "project" }, { grade: "5+" }]) {
       const r = await call("convert_grade", args);
       expect(r.isError).toBe(false);
       expect(r.text).toMatch(/^Can't read /);
     }
+    await refused("convert_grade", {}, "grade is required"); // the schema requires it (#198)
   });
 
   tool("get_log_checklist", async () => {
@@ -445,14 +446,73 @@ describe("read tools change nothing", () => {
   });
 });
 
-// Arguments the tool schemas advertise but the server does not check (found while writing these tests; the tests
-// above do not depend on them). When one is fixed, turn its todo into a test in the tool's "bad arguments" case.
-describe("not checked by the server yet", () => {
-  it.todo("set_plan: a date that is not YYYY-MM-DD, a type or intensity outside the enums");
-  it.todo("add_coach_note: a date that is not YYYY-MM-DD");
-  it.todo("log_benchmark: a missing value is saved as the text 'undefined'");
-  it.todo("log_session: rpe outside 1-10, duration_min below 1, a type outside the enum, a date that is not YYYY-MM-DD");
-  it.todo("delete_plan: missing or malformed from/to quietly delete nothing instead of being refused");
+// The limits each tool's inputSchema advertises are enforced for every tool in one place (worker/mcp-args.ts, #198).
+describe("advertised argument limits (#198)", () => {
+  it("#198 set_plan: a date that is not one, or a type or intensity outside the enums, saves nothing", async () => {
+    addPlan(TOMORROW, "Existing");
+    const ok = { date: TOMORROW, title: "Test" };
+    await refused("set_plan", { entries: [ok, { ...ok, date: "next week" }] }, "entries[1].date must be YYYY-MM-DD");
+    await refused("set_plan", { entries: [{ ...ok, date: "2031-02-30" }] }, "entries[0].date must be YYYY-MM-DD");
+    await refused("set_plan", { entries: [{ ...ok, type: "swimming" }] }, "entries[0].type must be one of");
+    await refused("set_plan", { entries: [{ ...ok, intensity: "extreme" }] }, "entries[0].intensity must be one of");
+    await refused("set_plan", { entries: [{ ...ok, duration_min: 0 }] }, "entries[0].duration_min must be at least 1");
+    await refused("set_plan", { entries: [ok], replace_dates: "false" }, "replace_dates must be true or false");
+  });
+
+  it("#198 add_coach_note: a date that is not YYYY-MM-DD is refused", async () => {
+    await refused("add_coach_note", { text: "Test note", date: "tomorrow" }, "date must be YYYY-MM-DD");
+    await refused("add_coach_note", { text: 5 }, "text must be text");
+  });
+
+  it("#198 log_session: rpe, duration_min, type and date outside the schema are refused", async () => {
+    const ok = { type: "boulder", duration_min: 60, rpe: 5 };
+    await refused("log_session", { ...ok, rpe: 11 }, "rpe must be a whole number 1-10");
+    await refused("log_session", { ...ok, rpe: 0 }, "rpe must be a whole number 1-10");
+    await refused("log_session", { ...ok, duration_min: 0 }, "duration_min must be at least 1");
+    await refused("log_session", { ...ok, duration_min: 30.5 }, "duration_min must be a whole number");
+    await refused("log_session", { ...ok, type: "swimming" }, "type must be one of");
+    await refused("log_session", { ...ok, date: "10/03/2031" }, "date must be YYYY-MM-DD");
+    await refused("log_session", { ...ok, type: null }, "type and duration_min are required (or parts)");
+    expect(t.count("sessions")).toBe(0);
+  });
+
+  it("#198 delete_plan: a missing or malformed from/to is refused, not reported as nothing deleted", async () => {
+    addPlan(TOMORROW);
+    await refused("delete_plan", {}, "from is required");
+    await refused("delete_plan", { from: TOMORROW }, "to is required");
+    await refused("delete_plan", { from: "March", to: TOMORROW }, "from must be YYYY-MM-DD");
+    await refused("delete_plan", { from: TOMORROW, to: "2031-13-01" }, "to must be YYYY-MM-DD");
+  });
+
+  it("#198 other tools: ranges, dates and value types are checked too", async () => {
+    await refused("get_overview", { days: 91 }, "days must be a whole number 1-90");
+    await refused("get_overview", { date: "today" }, "date must be YYYY-MM-DD");
+    await refused("update_profile", { values: { goal: 5 } }, "values.goal must be text");
+    await refused("update_profile", { values: ["Test"] }, "values must be an object");
+  });
+
+  it("#198 calls within the schema, and null for an optional argument, still work", async () => {
+    const s = await writes("log_session", { type: "boulder", duration_min: 1, rpe: 10, outdoor: 1, date: null, max_grade: null, notes: null, tags: null, gym: null, plan_id: null, parts: null });
+    expect(t.rows("SELECT date, outdoor FROM sessions WHERE id = ?", s.json.id)).toEqual([{ date: TODAY, outdoor: 1 }]);
+    await writes("set_plan", { entries: [{ date: TOMORROW, title: "Test", type: null, intensity: null, details: null, duration_min: null, expected_benchmarks: null }] });
+    const injury = addInjury();
+    await writes("add_injury_update", { injury_id: injury, pain: 0, stiffness: 1 });
+    expect((await call("get_overview", { days: 90, date: null as unknown as string })).isError).toBe(false);
+  });
+
+  it("#198 every limit keyword a tool advertises is one the server checks", async () => {
+    const list = (await rpc("tools/list")).body.result.tools as { name: string; inputSchema: Record<string, any> }[];
+    const checked = ["type", "enum", "pattern", "format", "minimum", "maximum", "minItems", "maxItems", "required", "properties", "items", "additionalProperties"];
+    const unknown: string[] = [];
+    const walk = (schema: Record<string, any>, where: string) => {
+      for (const key of Object.keys(schema)) if (![...checked, "description", "default"].includes(key)) unknown.push(`${where}: ${key}`);
+      for (const [name, p] of Object.entries(schema.properties ?? {})) walk(p as Record<string, any>, `${where}.${name}`);
+      if (schema.items) walk(schema.items, `${where}[]`);
+      if (schema.additionalProperties) walk(schema.additionalProperties, `${where}.*`);
+    };
+    for (const tl of list) walk(tl.inputSchema, tl.name);
+    expect(unknown).toEqual([]);
+  });
 });
 
 // --- plan, notes, profile, benchmarks, check-ins -----------------------------------------------------------
@@ -609,6 +669,14 @@ describe("coach notes, profile, benchmarks and check-ins", () => {
 
   it("log_benchmark: bad arguments are refused", async () => {
     await refused("log_benchmark", { value: "5" }, /.+/);
+  });
+
+  it("#197 log_benchmark: a call without a value is refused, not saved as 'undefined'", async () => {
+    await refused("log_benchmark", { name: "Test max hang" }, "value is required");
+    await refused("log_benchmark", { name: "Test max hang", value: null }, "value is required");
+    await refused("log_benchmark", { name: "Test max hang", value: "  " }, "value must not be blank");
+    await refused("log_benchmark", { name: "Test max hang", value: { kg: 5 } }, "value must be text or a number");
+    expect(t.count("benchmarks")).toBe(0);
   });
 
   tool("upsert_checkin", async () => {
@@ -847,7 +915,7 @@ describe("injury tools", () => {
 
   it("add_injury_update: bad arguments are refused and nothing is saved", async () => {
     const id = addInjury();
-    await refused("add_injury_update", { pain: 3 }, "injury_id is required (integer)");
+    await refused("add_injury_update", { pain: 3 }, "injury_id is required");
     await refused("add_injury_update", { injury_id: id }, /pain/);
     await refused("add_injury_update", { injury_id: id, pain: 11 }, /pain/);
     await refused("add_injury_update", { injury_id: id, pain: "3" }, /pain/);
@@ -885,8 +953,8 @@ describe("injury tools", () => {
 
   it("resolve_injury: bad arguments are refused and nothing changes", async () => {
     const id = addInjury({ started_on: "2031-03-05" });
-    await refused("resolve_injury", {}, "injury_id is required (integer)");
-    await refused("resolve_injury", { injury_id: "1" }, "injury_id is required (integer)");
+    await refused("resolve_injury", {}, "injury_id is required");
+    await refused("resolve_injury", { injury_id: "1" }, "injury_id must be a whole number");
     await refused("resolve_injury", { injury_id: id, resolved_on: "2031-03-01" }, /.+/); // before it started
     await refused("resolve_injury", { injury_id: id, resolved_on: TOMORROW }, /.+/);
     await refused("resolve_injury", { injury_id: id, resolved_on: "soon" }, /.+/);
@@ -953,7 +1021,7 @@ describe("coach review tools", () => {
     await refused("ask_question", { question: "  " }, /question/);
     await refused("ask_question", { question: "One option?", options: ["Only"] }, "give at least 2 options, or none for a free-text question");
     await refused("ask_question", { question: "Dupes?", options: ["A", "a"] }, "options must be different");
-    await refused("ask_question", { question: "Many?", options: Array.from({ length: 9 }, (_, i) => `Option ${i}`) }, /at most 8 options/);
+    await refused("ask_question", { question: "Many?", options: Array.from({ length: 9 }, (_, i) => `Option ${i}`) }, "options must have at most 8 items");
     await refused("ask_question", { question: "Not a list?", options: "yes" }, "options must be a list");
     await refused("ask_question", { question: "Flag?", allow_text: "yes" }, "allow_text must be true or false");
     await refused("ask_question", { question: "Flag?", multi: "yes" }, "multi must be true or false");
@@ -981,10 +1049,10 @@ describe("coach review tools", () => {
 
   it("close_questions: bad arguments are refused", async () => {
     t.sqlite.exec("INSERT INTO coach_questions (question, multi) VALUES ('Question?', 0)");
-    await refused("close_questions", {}, "ids must be a list of question ids");
-    await refused("close_questions", { ids: [] }, "ids must be a list of question ids");
-    await refused("close_questions", { ids: "1" }, "ids must be a list of question ids");
-    await refused("close_questions", { ids: [1, "2"] }, "ids must be a list of question ids");
+    await refused("close_questions", {}, "ids is required");
+    await refused("close_questions", { ids: [] }, "ids must have at least 1 item");
+    await refused("close_questions", { ids: "1" }, "ids must be a list");
+    await refused("close_questions", { ids: [1, "2"] }, "ids[1] must be a whole number");
     expect(t.rows("SELECT closed_at FROM coach_questions")).toEqual([{ closed_at: null }]);
   });
 
@@ -1041,7 +1109,7 @@ describe("coach review tools", () => {
     await refused("resolve_feedback", { id: a, status: "maybe" }, /.+/);
     await refused("resolve_feedback", { id: a, status: "filed" }, /issue_number/); // filed needs the issue
     await refused("resolve_feedback", { id: a, status: "duplicate" }, /issue_number/);
-    await refused("resolve_feedback", { id: "1", status: "declined" }, /id is required/);
+    await refused("resolve_feedback", { id: "1", status: "declined" }, "id must be a whole number");
     await refused("resolve_feedback", { id: 9999, status: "declined" }, "Feedback 9999 not found");
     await refused("resolve_feedback", { id: done, status: "filed", issue_number: 5 }, `Feedback ${done} not found`);
     expect(t.rows("SELECT status FROM app_feedback ORDER BY id")).toEqual([{ status: "new" }, { status: "declined" }]);
@@ -1107,7 +1175,7 @@ describe("GitHub tools", () => {
   tool("report_issue", async () => {
     const app = owner();
     const before = snapshot(app);
-    const r = await call("report_issue", { title: "Test idea", body: "Generic description", labels: ["enhancement", "not-a-label"], priority: "P1", milestone: "v2 - later" }, app);
+    const r = await call("report_issue", { title: "Test idea", body: "Generic description", labels: ["enhancement"], priority: "P1", milestone: "v2 - later" }, app);
     expect(r.isError, r.text).toBe(false);
     expect(r.json).toEqual({ number: 60, url: `https://github.com/${REPO}/issues/60`, roadmap: "added to #14" });
     expect(changedTables(before, app)).toEqual([]); // GitHub only, no row in the database
@@ -1119,8 +1187,9 @@ describe("GitHub tools", () => {
     expect(hits.every((h) => h.url.startsWith(`${API}/`))).toBe(true);
   });
 
-  it("report_issue: bad priority or milestone is refused before anything is filed", async () => {
+  it("report_issue: bad label, priority or milestone is refused before anything is filed", async () => {
     const app = owner();
+    expect((await call("report_issue", { title: "Test", body: "Test", labels: ["not-a-label"] }, app)).text).toMatch(/labels\[0\] must be one of/); // #198
     expect((await call("report_issue", { title: "Test", body: "Test", priority: "P9" }, app)).text).toMatch(/priority must be one of/);
     expect((await call("report_issue", { title: "Test", body: "Test", milestone: "v9 - Nope" }, app)).text).toMatch(/No open milestone/);
     expect(hits.filter((h) => h.method !== "GET")).toEqual([]);
