@@ -13,6 +13,7 @@ import { REPORT_TOOL } from "./reports";
 import { ISSUE_LABELS, PRIORITIES, PRIORITY_TEXT, createIssue, githubEnabled, listIssues, listMilestones } from "./github";
 import { type McpEnv, type Tool, dateSchema, isTriage, today } from "./mcp-common";
 import { CHECKLIST_TOOL, InvalidParams, d1ChecklistLoader, handlePromptRequest } from "./mcp-prompts";
+import { checkArgs } from "./mcp-args";
 import { COACH_TOOLS } from "./mcp-coach";
 import { WRITE_TOOLS } from "./mcp-writes";
 import { schemaOf } from "./partial";
@@ -20,7 +21,7 @@ import { profileInjuryWarnings, rejectedProfileWarning, splitProfileUpdate } fro
 import { annotateSchema } from "./schema-docs";
 import { GYM_MESSAGE, isGymInput } from "./gyms";
 import { parseGrade } from "./grades";
-import { OUTDOOR_TYPES, SESSION_TYPES, outdoorColumn, outdoorError } from "./sessions";
+import { OUTDOOR_TYPES, SESSION_TYPES, flagSchema, outdoorColumn, outdoorError } from "./sessions";
 import { parseParts, partsCheckType, partsTotal, splitSession } from "./sessionParts";
 import { TYPE_GROUPS } from "./typeGroups";
 import {
@@ -394,7 +395,7 @@ const TOOLS: Tool[] = [
           description: `Optional style tags, only for ${TAG_TYPES.join(", ")}. Weight finger load (see instructions).`,
         },
         outdoor: {
-          type: "boolean",
+          ...flagSchema,
           default: false,
           description: `Climbed outdoors (crag, boulders); only for ${OUTDOOR_TYPES.join(", ")}. Default false = indoors.`,
         },
@@ -418,7 +419,7 @@ const TOOLS: Tool[] = [
     run: async (a, env) => {
       const parts = parseParts(a.parts);
       if (parts && (a.type !== undefined || a.duration_min !== undefined)) throw new Error("pass either parts or type and duration_min, not both");
-      if (!parts && (a.type === undefined || a.duration_min === undefined)) throw new Error("type and duration_min are required (or parts)");
+      if (!parts && (a.type == null || a.duration_min == null)) throw new Error("type and duration_min are required (or parts)");
       const checkType = parts ? partsCheckType(parts) : a.type;
       const error = tagsError(a.tags, checkType) ?? outdoorError(a.outdoor, checkType);
       if (error) throw new Error(error);
@@ -467,7 +468,7 @@ const TOOLS: Tool[] = [
       properties: {
         date: dateSchema,
         name: { type: "string" },
-        value: { type: "string" },
+        value: { type: ["string", "number"], pattern: "\\S", description: "The result, e.g. '25', '6C+' or '3:45'" },
         unit: { type: "string" },
         notes: { type: "string" },
       },
@@ -576,7 +577,9 @@ async function handleMessage(msg: JsonRpc, env: McpEnv): Promise<object | null> 
       // The app's Coach tab shows setup steps until this (#148). Never fails the call.
       await markConnectorUsed(env.db).catch((e) => console.error("connector use not recorded", e));
       try {
-        const result = await tool.run(msg.params?.arguments ?? {}, env);
+        const args: unknown = msg.params?.arguments ?? {};
+        checkArgs(args, tool.inputSchema); // every tool's advertised limits (#198)
+        const result = await tool.run(args, env);
         const text = typeof result === "string" ? result : JSON.stringify(result, null, 2);
         return reply({ content: [{ type: "text", text }] });
       } catch (e) {

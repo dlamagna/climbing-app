@@ -22,6 +22,8 @@ export const OUTDOOR_TYPES = SESSION_TYPES.filter(isClimbingType);
 export const OUTDOOR_MESSAGE = "outdoor must be true or false";
 export const OUTDOOR_TYPE_MESSAGE = `outdoor is only for ${OUTDOOR_TYPES.join(", ")} sessions`;
 const isFlag = (v: unknown) => typeof v === "boolean" || v === 0 || v === 1;
+// The same, as the MCP tools advertise it.
+export const flagSchema = { type: ["boolean", "integer"], enum: [true, false, 0, 1] };
 export const outdoorColumn = (v: unknown): 0 | 1 => (v ? 1 : 0);
 
 // Validates outdoor sent by the app or log_session (missing = indoor). Returns an error message, or null.
@@ -33,7 +35,7 @@ export function outdoorError(input: unknown, type: string): string | null {
 }
 
 export const SESSION_FIELDS: Record<string, FieldSpec> = {
-  date: { check: isIsoDate, message: "date must be YYYY-MM-DD", schema: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "YYYY-MM-DD" } },
+  date: { check: isIsoDate, message: "date must be YYYY-MM-DD", schema: { type: "string", format: "date", description: "YYYY-MM-DD" } },
   type: { check: oneOf(SESSION_TYPES), message: `type must be one of ${SESSION_TYPES.join(", ")}`, schema: { type: "string", enum: SESSION_TYPES } },
   duration_min: { check: isInt(1), message: "duration_min must be a whole number of minutes >= 1", schema: { type: "integer", minimum: 1 } },
   rpe: { check: isRpe, message: "rpe must be 1-10", schema: { type: "integer", minimum: 1, maximum: 10, description: "Effort 1-10" } },
@@ -66,7 +68,7 @@ export const SESSION_FIELDS: Record<string, FieldSpec> = {
     check: isFlag,
     message: OUTDOOR_MESSAGE,
     toDb: outdoorColumn,
-    schema: { type: "boolean", description: `Climbed outdoors (${OUTDOOR_TYPES.join(", ")} only); false = indoors` },
+    schema: { ...flagSchema, description: `Climbed outdoors (${OUTDOOR_TYPES.join(", ")} only); false = indoors` },
   },
 };
 

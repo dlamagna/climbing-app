@@ -18,10 +18,10 @@ import { type Tool, dateSchema, todayFor } from "./mcp-common";
 import { NotFound } from "./errors";
 import { resolveGym } from "./db";
 import { schemaOf } from "./partial";
-import { SESSION_FIELDS, checkedSessionPatch, deleteSession, sessionId, updateSessionFields } from "./sessions";
+import { SESSION_FIELDS, checkedSessionPatch, deleteSession, flagSchema, sessionId, updateSessionFields } from "./sessions";
 import { TAG_TYPES } from "./tags";
 
-const nullableDate = { type: ["string", "null"], pattern: dateSchema.pattern };
+const nullableDate = { ...dateSchema, type: ["string", "null"] };
 
 export const WRITE_TOOLS: Tool[] = [
   {
@@ -63,7 +63,7 @@ export const WRITE_TOOLS: Tool[] = [
         date: { ...dateSchema, description: "The day the pain is for (YYYY-MM-DD). Defaults to today in the climber's timezone." },
         pain: { type: "integer", minimum: 0, maximum: 10, description: "0 none .. 10 worst" },
         trend: { type: "string", enum: INJURY_TRENDS, description: "Compared with the day before" },
-        stiffness: { type: "boolean", description: "Morning stiffness" },
+        stiffness: { ...flagSchema, description: "Morning stiffness" },
         red_flags: { type: "array", items: { type: "string", enum: RED_FLAGS }, description: "Empty list clears them" },
         note: { type: "string" },
       },
