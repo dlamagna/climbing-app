@@ -88,7 +88,7 @@ describe("coach activity and the connector", () => {
   });
 
   it("GET /coach/connector reports the switch, use, automatic reviews and whether this is the owner's copy", async () => {
-    expect((await t.send("GET", "/api/coach/connector")).body).toEqual({ enabled: false, used: false, automatic: false, triage: true });
+    expect((await t.send("GET", "/api/coach/connector")).body).toEqual({ enabled: false, used: false, automatic: false, triage: true, urlShown: true });
     const added = testApp({ INSTANCE_ID: "u2" });
     expect((await added.send("GET", "/api/coach/connector")).body.triage).toBe(false);
   });
