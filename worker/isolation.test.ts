@@ -175,8 +175,9 @@ describe("a link to another user's row", () => {
     for (const who of [A, B] as const) {
       resetCooldowns();
       await ok(send(who, "PUT", "/coach/routine-setup", { url: `https://api.anthropic.com/v1/claude_code/routines/trig_test${who}/fire`, token: "test-token" }));
-      await ok(send(who, "POST", "/sessions", session()));
-      await vi.waitFor(() => expect(linked("routine_starts", "session_id", who)).toHaveLength(1));
+      const { id } = await ok(send(who, "POST", "/sessions", session()));
+      // Saving the trigger is a write too, so it may already have started a review for an earlier session.
+      await vi.waitFor(() => expect(linked("routine_starts", "session_id", who)).toContain(id));
     }
     expect(crossed()).toEqual([]);
   });
@@ -238,9 +239,6 @@ describe("a timer run and its session, paired by client key", () => {
 // --- item 5: the same keys from two users ------------------------------------------------------------
 
 describe("the same Idempotency-Key from two users", () => {
-  // A replay in a later second would change checkins.updated_at, which is not what is tested here.
-  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
-  afterEach(() => void vi.useRealTimers());
   const text = (who: User) => (who === A ? MARK : "bravo");
   // Each keyed write of the app, including those that derive further keys from the one sent.
   const WRITES: [string, string, (who: User) => unknown][] = [
@@ -254,6 +252,8 @@ describe("the same Idempotency-Key from two users", () => {
   ];
   const TABLES = ["sessions", "hang_logs", "injuries", "checkins", "climber_notes", "app_feedback"];
   const stored = () => Object.fromEntries(TABLES.map((table) => [table, t.rows(`SELECT * FROM ${table} ORDER BY rowid`)]));
+  // A replayed check-in saves the same values again and may move updated_at, which SQLite's clock sets.
+  const withoutSaveTimes = (all: ReturnType<typeof stored>) => ({ ...all, checkins: all.checkins.map((r) => ({ ...r, updated_at: null })) });
   const writeAll = async (who: User) => {
     const replies = [];
     for (const [n, [method, path, body]] of WRITES.entries()) replies.push(await ok(send(who, method, path, body(who), `key-${n}`)));
@@ -279,7 +279,7 @@ describe("the same Idempotency-Key from two users", () => {
       expect(replies).toEqual(who === first ? one : two);
       expect(JSON.stringify(replies)).not.toContain(text(other));
     }
-    expect(stored()).toEqual(both);
+    expect(withoutSaveTimes(stored())).toEqual(withoutSaveTimes(both));
   });
 
   it("acts only on the sender's own run through the by-key routes", async () => {

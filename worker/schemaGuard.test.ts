@@ -6,7 +6,7 @@ import { SCOPED_TABLES } from "./scoped";
 import { migratedSqlite } from "./testkit";
 
 // Unique keys that may leave user_id out: they start with the id of a parent row, which belongs to one user, so two
-// users can only meet if one links to the other's row. The checks that refuse such a link are still to come (#192 item 4).
+// users can only meet if one links to the other's row. isolation.test.ts checks that such a link is refused.
 const PARENT_KEYS = new Set(["benchmarks(session_id,name)", "injury_updates(injury_id,date)"]);
 // users is the list of users itself.
 const WITHOUT_USER = new Set(["users"]);
